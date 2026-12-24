@@ -44,6 +44,8 @@ bin/
 
 
 /data/
+/data-test/
+/backups/
 /.idea/
 /syncStuff/
 

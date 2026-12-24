@@ -1,5 +1,6 @@
 package org.gudu0.countingbot.config;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import org.gudu0.countingbot.util.ConsoleLog;
@@ -19,6 +20,7 @@ public class TypedConfigStore<T> {
         this.type = type;
         this.defaults = defaults;
         this.om = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
+        om.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
         this.cfg = loadOrNew();
     }
 

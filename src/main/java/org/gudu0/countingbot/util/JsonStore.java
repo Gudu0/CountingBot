@@ -1,5 +1,6 @@
 package org.gudu0.countingbot.util;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 
@@ -29,6 +30,7 @@ public class JsonStore<T> {
         this.nameForLogs = nameForLogs;
 
         this.om = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
+        om.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
         this.value = loadOrNew();
 
         if (ConsoleLog.DEBUG) {
