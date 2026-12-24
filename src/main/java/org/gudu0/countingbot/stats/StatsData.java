@@ -13,10 +13,4 @@ public class StatsData {
         return users.computeIfAbsent(userId, k -> new UserStats());
     }
 
-    /** Returns an existing stats entry if present, otherwise returns a new zeroed stats object (not stored). */
-    public UserStats getOrDefault(long userId) {
-        UserStats s = users.get(userId);
-        return s != null ? s : new UserStats();
-    }
-
 }

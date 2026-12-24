@@ -2,7 +2,6 @@ package org.gudu0.countingbot.achievements;
 
 import org.gudu0.countingbot.counting.CountingState;
 import org.gudu0.countingbot.counting.StateStore;
-import org.gudu0.countingbot.guild.GuildContext;
 import org.gudu0.countingbot.guild.GuildManager;
 import org.gudu0.countingbot.logging.LogService;
 import org.gudu0.countingbot.stats.StatsStore;
@@ -17,9 +16,6 @@ public class AchievementsService {
     // Multi-guild: counting state is per guild.
     private final GuildManager guilds;
 
-    // Legacy fallback (single guild) so older code can still construct this.
-    private final StateStore legacyStateStore;
-
     private final StatsStore statsStore;
     private final LogService logs;
 
@@ -27,25 +23,12 @@ public class AchievementsService {
     private final List<AchievementDef> defs = AchievementsCatalog.all();
 
     /**
-     * Multi-guild constructor.
      * Achievements are global (stored under data/global/achievements.json), but
-     * counting snapshots (streak/lastNumber) come from the triggering guild.
+     * the counting snapshot (lastNumber) comes from the triggering guild.
      */
     public AchievementsService(AchievementsStore store, GuildManager guilds, StatsStore statsStore, LogService logs) {
         this.store = store;
         this.guilds = guilds;
-        this.legacyStateStore = null;
-        this.statsStore = statsStore;
-        this.logs = logs;
-    }
-
-    /**
-     * Legacy constructor (single guild). Keep this around so older code doesn't explode.
-     */
-    public AchievementsService(AchievementsStore store, StateStore stateStore, StatsStore statsStore, LogService logs) {
-        this.store = store;
-        this.guilds = null;
-        this.legacyStateStore = stateStore;
         this.statsStore = statsStore;
         this.logs = logs;
     }
@@ -61,41 +44,21 @@ public class AchievementsService {
         }
     }
 
-    private StateStore stateStoreFor(long guildId) {
-        if (guilds != null) {
-            GuildContext ctx = guilds.get(guildId);
-            return ctx.stateStore;
-        }
-        return legacyStateStore;
-    }
-
     public void onTrigger(AchievementTrigger trigger, long guildId, long userId) {
         long now = System.currentTimeMillis();
 
         // Build snapshots under locks (short + safe)
         AchievementContext.CountingSnapshot cs;
-        StateStore ss = stateStoreFor(guildId);
-        if (ss == null) {
-            // Should not happen unless constructed wrong.
-            cs = new AchievementContext.CountingSnapshot(-1, 0, 0);
-        } else {
-            synchronized (ss.lock) {
-                CountingState s = ss.state();
-                cs = new AchievementContext.CountingSnapshot(
-                        s.lastNumber,
-                        s.globalStreakCurrent,
-                        s.globalStreakBest
-                );
-            }
+        StateStore ss = guilds.get(guildId).stateStore;
+        synchronized (ss.lock) {
+            CountingState s = ss.state();
+            cs = new AchievementContext.CountingSnapshot(s.lastNumber);
         }
 
         AchievementContext.UserStatsSnapshot us;
         synchronized (statsStore.lock) {
             UserStats u = statsStore.data().getOrCreate(userId);
             us = new AchievementContext.UserStatsSnapshot(
-                    u.correct,
-                    u.incorrect,
-                    u.currentStreak,
                     u.bestStreak,
                     u.posCounts
             );

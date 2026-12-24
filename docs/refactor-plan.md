@@ -497,7 +497,8 @@ prod screenshots in step 8, deploy, then the prod checks in §7.2.
 
 **Status 2026-12-24:** run live on the test server with the test bot. Boot, resync, deleting and
 logging wrong counts, the goal message, the disconnect message and the shutdown marker work. Not yet
-seen live: an *accepted* count, which needs a second author (§7.1), and the prod deploy.
+seen live: the prod deploy. Accepted counts from the owner and a webhook (§7.1) were confirmed later
+the same day.
 
 ### Phase 1 — Delete dead code and `/suggestion_response`
 
@@ -524,6 +525,10 @@ Delete the items in §1.4, **except `UserStats.negCounts`** (D9) and
 Also bump `build.gradle` `version` to `11.0-PHASE1-DEADCODE` (Phase 0 already took
 `10.0-REFACTOR-PHASE0`). The version string is already used as a deploy marker, and one version per phase makes it
 unambiguous which jar is running during a rollback.
+
+**Status 2026-12-24:** code done, 56 → 53 files and 337 lines removed. The Phase 0 and Phase 1 jars gave
+identical achievement results on copies of the prod data, and `negCounts` survived a save. Not yet
+run on Discord.
 
 ### Phase 2 — Single server
 

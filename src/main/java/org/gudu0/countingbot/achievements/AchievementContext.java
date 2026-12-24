@@ -19,6 +19,6 @@ public class AchievementContext {
         this.stats = stats;
     }
 
-    public record CountingSnapshot(long lastNumber, long globalStreakCurrent, long globalStreakBest) {}
-    public record UserStatsSnapshot(long correct, long incorrect, long currentStreak, long bestStreak, long posCounts) {}
+    public record CountingSnapshot(long lastNumber) {}
+    public record UserStatsSnapshot(long bestStreak, long posCounts) {}
 }

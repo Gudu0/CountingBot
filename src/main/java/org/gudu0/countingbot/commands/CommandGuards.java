@@ -80,8 +80,4 @@ public interface CommandGuards {
                 .setEphemeral(true).queue();
         return false;
     }
-
-    static boolean requireUser(SlashCommandInteractionEvent event, long userId) {
-        return !(event.getUser().getIdLong() == userId);
-    }
 }

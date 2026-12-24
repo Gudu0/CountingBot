@@ -8,11 +8,7 @@ import org.gudu0.countingbot.guild.GuildContext;
 import org.gudu0.countingbot.util.ConsoleLog;
 
 /**
- * Startup safety checks.
- * <p>
- * Multi-guild refactor:
- * - runForGuild(JDA, GuildContext) should be used from Main.
- * - Legacy run(JDA, BotConfig, AtomicBoolean) is kept so older code still compiles.
+ * Startup safety checks, run from Main.
  */
 public final class SafetyChecks {
 

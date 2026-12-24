@@ -206,12 +206,4 @@ public class GoalsService {
         return buildEmbed().build();
     }
 
-    public boolean isActive(){
-        return goalsStore.state().active;
-    }
-
-    public long target(){
-        return goalsStore.state().target;
-    }
-
 }

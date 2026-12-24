@@ -40,11 +40,4 @@ public final class GuildManager {
         }
         return created;
     }
-
-    /**
-     * Optional helper for debugging.
-     */
-    public int cachedCount() {
-        return contexts.size();
-    }
 }

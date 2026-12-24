@@ -29,8 +29,6 @@ import java.util.stream.Stream;
 public class CountingListener extends ListenerAdapter {
 
     private static final int RESYNC_HISTORY = 10;
-    private static final long EVE_ID = 1466175543564304596L;
-    private static final long BEACON_ID = 1468028192517259385L;
 
     private final GuildManager guilds;
     private final StatsStore stats;

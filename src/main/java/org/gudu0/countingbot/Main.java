@@ -94,7 +94,6 @@ public class Main {
                         new ResyncListener(countingListener),
                         new GoalCommandListener(guilds, goalsRegistry),
                         new SuggestCommandListener(suggestionsService),
-                        new SuggestResponseListener(suggestionsService),
                         new AchievementsCommandListener(achievementsService),
                         new SetupListener(guilds),
                         new GuildJoinListener(guilds, (j, guild) -> registerGuildCommandsOne(guild)),
@@ -202,12 +201,7 @@ public class Main {
                                                 .addOption(OptionType.BOOLEAN, "enabled", "true=send logs to log thread", true),
                                         new SubcommandData("setlogthread", "Set the log channel/thread to send logs to")
                                                 .addOption(OptionType.CHANNEL, "channel", "A thread or text channel", true)
-                                ),
-                        Commands.slash("suggestion_response", "respond to a suggestion.")
-                                .addOption(OptionType.INTEGER, "suggestion_number", "the suggestion number to respond to", true)
-                                .addOption(OptionType.STRING, "response", "the response to the suggestion", true)
-                                .addOption(OptionType.STRING, "status", "status of suggestion implementation", false)
-
+                                )
                 )
                 .queue(
                         ok -> registerDebugOkMessage(g),

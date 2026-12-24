@@ -7,11 +7,6 @@ public final class CountVerifier {
         throw new UnsupportedOperationException("This is a utility class and cannot be instantiated");
     }
 
-//    public static boolean isCorrectNumber(Message message) {
-//
-//        return false;
-//    }
-
     /**
      * Strict integer parse (matches your rules):
      * - entire content must be digits ONLY, with optional comma thousands-separators in valid positions
