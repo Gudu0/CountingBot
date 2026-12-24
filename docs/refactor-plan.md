@@ -1,10 +1,29 @@
 # Counting Bot — Simplification Refactor Plan
 
-Status: **planning only, no code written yet.** Every file, class, field, command and
-ID named below was read out of the current tree (`src/main/java/org/gudu0/countingbot/`)
-and the live data under `data/` on 2026-09-15, at commit `6e526fd`.
+Status: **Phase 0 started.** Step 1 (Jackson hardening) and the version bump are in the working
+tree, uncommitted. Everything else is still to do. The plan was written on 2026-09-15 at commit
+`6e526fd` and re-checked against the code (`src/main/java/org/gudu0/countingbot/`) and freshly
+pulled `data/` on 2026-12-24.
 
-Goal in one line: **go from 56 classes across 12 packages to ~14 classes, drop
+**Revision 2 (2026-09-17):** the owner's answers to the open questions are recorded as
+decisions in §10.1 and applied throughout. Main changes: test isolation and the guild filter
+move into Phase 0 (one token serves both servers), a new Phase 7 makes the disconnect summary
+weekly, `UserStats.negCounts` is kept (live data showed 15 users with non-zero values), and
+the old optional Phase 7 is now Phase 8.
+
+**Revision 3 (2026-12-24):** re-audit. Stale counts, paths and config values are updated. The
+corrections that change what you do:
+- Phase 0: write the test server's config by hand. Running `/setup` there would also write to prod.
+- Phase 0: step 2 must cover `TypedConfigStore` as well as `JsonStore`.
+- Phase 1 also removes `/suggestion_response` (D13).
+- Phase 2: four messages name a command that phase removes.
+- §2.2: `GoalCommandListener` was missing from the target structure, so the target is 15 files.
+- Phase 6: `Log` must expose the channel, because the summary has to edit its own message.
+- §5: raising `RESYNC_HISTORY` doesn't prevent latching onto a wrong number.
+- §7.2: the cooldown test was hitting the "same user twice" rule instead.
+- The test server IDs are filled in, and `GoalsService` locking gets fixed in Phase 5 (D14).
+
+Goal in one line: **go from 56 classes across 12 packages to ~15 classes, drop
 multi-server, and make "which file do I edit?" answerable without searching.**
 
 ---
@@ -13,9 +32,10 @@ multi-server, and make "which file do I edit?" answerable without searching.**
 
 ### 1.1 Totals
 
-56 Java files, 3,773 lines, 12 packages. Zero tests (`src/test/` does not exist).
+56 Java files, 3,777 lines, 12 packages. Zero tests (`src/test/` does not exist).
 Build: Gradle + shadow jar, JDA 6.0.0, Jackson 2.17.2, Java 21.
-Deployment: `syncStuff/run-push.bat` / `run-sync.bat` drive WinSCP against a remote host.
+Deployment: `syncStuff/pushLocal/run-push.bat` and `syncStuff/pullServer/run-sync.bat` (inside the
+repo, gitignored) drive WinSCP against a remote host.
 
 ### 1.2 Per-package inventory
 
@@ -25,11 +45,11 @@ Deployment: `syncStuff/run-push.bat` / `run-sync.bat` drive WinSCP against a rem
 | `counting`     |     4 |   528 | The counting game — `CountingListener` is 429 of those lines      |
 | `achievements` |    13 |   506 | Catalog + unlock engine + 5 tiny types + 2 enums                  |
 | `goals`        |     4 |   332 | Pinned/edited goal embed, per-guild registry                      |
-| `config`       |     5 |   194 | Two live config shapes + two store impls + one dead pair          |
+| `config`       |     5 |   196 | Two live config shapes + two store impls + one dead pair          |
 | root           |     2 |   318 | `Main` (232) wires everything; `SafetyChecks` (86)                |
 | `disconnects`  |     3 |   253 | Daily gateway-disconnect summary message                          |
 | `suggestions`  |     4 |   196 | Suggestion persistence + DM/post (2 listeners live in `commands`) |
-| `util`         |     3 |   173 | `JsonStore`, `ConsoleLog`, `BotPaths`                             |
+| `util`         |     3 |   175 | `JsonStore`, `ConsoleLog`, `BotPaths`                             |
 | `guild`        |     3 |   165 | `GuildManager` / `GuildContext` / `GuildJoinListener`             |
 | `stats`        |     3 |    76 | Global fame/shame per user                                        |
 | `logging`      |     1 |    54 | `LogService` — Discord log thread + console passthrough           |
@@ -44,13 +64,14 @@ Deployment: `syncStuff/run-push.bat` / `run-sync.bat` drive WinSCP against a rem
 `Conditions` (87), `AchievementDef` (29), `AchievementContext` (24), `UserAchievements` (22),
 `AchievementsStore` (19), `AchievementsState` (13), `StatKey` (9), `GlobalKey` (7),
 `AchievementGrantResult` (7), `AchievementTrigger` (6), `Condition` (5).
-Five of those files are 13 lines or fewer. Three are enums in their own file.
+Six of those files are 13 lines or fewer. Four are enums in their own file.
 
 **Store wrappers — 6 near-identical classes, 139 lines, zero logic:**
 `StateStore`, `GoalsStore`, `StatsStore`, `SuggestionsStore`, `AchievementsStore`,
 `DisconnectStore` each wrap `JsonStore<T>` and re-export `state()`, `markDirty()`,
-`startAutoFlush()`, `tryFlush()`, `flushNow()`. `DisconnectStore` differs only by
-renaming `flushNow()` to `save()`.
+`startAutoFlush()`, `tryFlush()`, `flushNow()`. Two differ slightly: `DisconnectStore` replaces
+`flushNow()` with `save()` (mark dirty, then flush), and `AchievementsStore` has neither
+`tryFlush()` nor `flushNow()`. Nothing outside the wrappers calls those two methods.
 
 ### 1.4 Dead and unreachable code found during the audit
 
@@ -71,8 +92,14 @@ Confirmed by grep across `src/`:
 - `StatKey.CORRECT`, `INCORRECT`, `CURRENT_STREAK` — no catalog entry uses them.
 - `CountingListener.EVE_ID` and `BEACON_ID` — declared, never referenced.
 - `CountVerifier.isCorrectNumber` — commented out.
-- `UserStats.negCounts` — written nowhere, read nowhere (it is still persisted, see §6).
-- `StatsData.getOrDefault()`, `GuildManager.cachedCount()` — no callers.
+- `UserStats.negCounts` — written nowhere, read nowhere by current code. **But it is not
+  dead data:** 15 of 165 users in `stats.json` hold non-zero values left over from the
+  removed decreasing-count feature. Kept (decision D9, §6.2).
+- `StatsData.getOrDefault()`, `GuildManager.cachedCount()`, `GoalsService.isActive()`,
+  `GoalsService.target()` — no callers.
+- `AchievementTrigger.INVALID_COUNT` — `CountingListener.markIncorrect` fires it, but no catalog
+  entry listens for it, so it can't unlock anything. **Kept:** the call still creates an empty
+  `achievements.json` entry for the user, so removing it would change behavior.
 - `SafetyChecks`'s class Javadoc advertises a `run(JDA, BotConfig, AtomicBoolean)` overload
   "kept so older code still compiles". That method no longer exists.
 
@@ -91,17 +118,18 @@ Confirmed by grep across `src/`:
 | Per-guild setup commands                | `SetupListener` `setcountingchannel` / `setlogthread`                                                                                                                                                                                 |
 
 **Reality check against the data directory:** `data/guilds/` contains exactly one folder,
-`712304553931833385`. The bot is in 4 guilds; only this one has ever been configured.
+`712304553931833385`. The bot was in 4 guilds at audit time and only this one had ever been
+configured. The owner has since removed it from all but prod and the test server (D12).
 All of the above exists to serve one server.
 
-Note a side effect of the current design: `CountingListener.onMessageReceived` calls
-`guilds.get(guildId)` **before** checking whether the guild has a counting channel. Any
-message in any of the 4 guilds therefore constructs a `GuildContext`, which loads a config
-and starts **two** `ScheduledExecutorService` threads (`stateStore.startAutoFlush(5)`,
-`goalsStore.startAutoFlush(10)`) plus two JVM shutdown hooks — for guilds that will never
-count. Today that is ~8 scheduler threads and ~8 shutdown hooks for one active server.
+Note a side effect of the current design: `Main` calls `guilds.get(...)` for **every** guild the
+bot is in at boot, to run the safety checks. Each call constructs a `GuildContext`, which loads a
+config and starts **two** `ScheduledExecutorService` threads (`stateStore.startAutoFlush(5)`,
+`goalsStore.startAutoFlush(10)`) plus two JVM shutdown hooks — even for guilds that will never
+count. With two guilds (D12) that is 4 per-guild scheduler threads and 4 shutdown hooks for one
+active server; it was 8 of each when the bot was in four.
 
-### 1.6 Live configuration (the values that become constants)
+### 1.6 Live configuration (the IDs become constants)
 
 From `data/global/config.json` and `data/guilds/712304553931833385/config.json`:
 
@@ -109,17 +137,20 @@ From `data/global/config.json` and `data/guilds/712304553931833385/config.json`:
 guildId              712304553931833385
 countingChannelId    1391997959557746800
 logThreadId          1428562709498171472
-disconnectThreadId   1428562709498171472   <- same channel as logThreadId
+disconnectThreadId   1428562709498171472   <- same channel as logThreadId; merged into it (D4)
 enableLogs           true
 enforceDelete        true
-countingDelaySeconds 10
-suggestionsThreadId  "0"                   <- disabled; see Open Question 4
+countingDelaySeconds 2                     <- was 10 at audit time; stays runtime-tunable
+suggestionsThreadId  "0"                   <- never used; deleted (D4)
 suggestionsNotifyUserId / hardcoded owner id  733113260496126053
 ```
 
-`733113260496126053` is already hardcoded in two places in source:
-`CountingListener.onMessageReceived` (the `!`-prefix bypass) and
-`SuggestResponseListener` (`CommandGuards.requireUser(event, 733113260496126053L)`).
+`733113260496126053` is already hardcoded in three live places in source:
+`CountingListener.onMessageReceived` (the `!`-prefix bypass),
+`SuggestResponseListener` (`CommandGuards.requireUser(event, 733113260496126053L)`), and the
+"please DM Gudu0" mention in `SuggestionsService.dmUserForSuggestionResponse`. (A fourth copy is
+in the dead `config/BotConfig`.) Phase 1 deletes all but the first one, along with
+`/suggestion_response` (D13) and the dead config class.
 Hardcoding is already the de-facto pattern; this plan just makes it deliberate and central.
 
 ---
@@ -163,7 +194,8 @@ Not just suggestions and achievements:
   `suggestions/SuggestionsState`, `achievements/AchievementsState`, `stats/StatsData`** —
   fail all three. Nest as `State` inside their owner.
 - **`SafetyChecks` (86)** — one caller pattern, no disk, not a listener. Becomes a method.
-- **`util/BotPaths` (29)** — two callers. Becomes constants in `BotConfig`.
+- **`util/BotPaths` (29)** — three callers today (`Main`, `CountingListener`, `GuildContext`), but
+  only `Main` is left after Phase 2. Becomes constants in `BotConfig`.
 - **`PingListener` (25), `CountDelayListener` (68), `ResyncListener` (47)** — each is one
   tiny command. Under "one listener per feature area", they merge into `AdminListener`
   alongside `/setup`.
@@ -173,11 +205,11 @@ Not just suggestions and achievements:
   two halves of one concern ("emit a log line"), and `LogService.log()` already calls
   `ConsoleLog.info()` on every call. Merge into one `Log`.
 - **Kept as-is:** `JsonStore` (6 callers, real logic), `CommandGuards` (used by 3 listeners),
-  `Main`.
+  `GoalCommandListener` (Discord dispatches to it), `Main`.
 
 ### 2.2 Target structure
 
-Flat package `org.gudu0.countingbot` — with 14 files, sub-packages cost more navigation
+Flat package `org.gudu0.countingbot` — with 15 files, sub-packages cost more navigation
 than they save.
 
 | File                        | Absorbs                                                                                                                                                                                                                                                      | Lines (est.) |
@@ -189,15 +221,19 @@ than they save.
 | `JsonStore.java`            | unchanged + §6 hardening                                                                                                                                                                                                                                     | ~105         |
 | `CountingListener.java`     | `CountingListener`, `CountingState`→`State`, `CountVerifier`→private static + `Parsed` record, `StateStore`                                                                                                                                                  | ~470         |
 | `GoalsService.java`         | `GoalsService`, `GoalState`→`State`, `GoalsStore`; deletes `GuildGoalsServiceRegistry`                                                                                                                                                                       | ~230         |
+| `GoalCommandListener.java`  | unchanged, minus the guild lookup. Could merge into `GoalsService` (~380 lines together) if you prefer one goals file                                                                                                                                   | ~170         |
 | `Achievements.java`         | `AchievementsService`, `AchievementsCatalog`, `Conditions`, `Condition`, `AchievementDef`, `AchievementContext`, `AchievementTrigger`, `AchievementGrantResult`, `StatKey`, `GlobalKey`, `UserAchievements`, `AchievementsState`, `AchievementsStore` (13→1) | ~330         |
 | `AchievementsListener.java` | `AchievementsCommandListener`                                                                                                                                                                                                                                | ~110         |
 | `SuggestionsListener.java`  | `SuggestCommandListener`, `SuggestResponseListener`, `SuggestionsService`, `SuggestionsStore`, `SuggestionsState`, `SuggestionEntry` (6→1)                                                                                                                   | ~230         |
 | `DisconnectListener.java`   | `DisconnectDailyReporter`, `DisconnectDailyState`, `DisconnectStore`                                                                                                                                                                                         | ~200         |
 | `StatsListener.java`        | `StatsListener`, `LeaderboardListener`, `StatsData`, `UserStats`, `StatsStore`                                                                                                                                                                               | ~200         |
 | `AdminListener.java`        | `SetupListener`, `PingListener`, `CountDelayListener`, `ResyncListener`                                                                                                                                                                                      | ~220         |
-| `CommandGuards.java`        | unchanged (minus `requireUser`, see Phase 5)                                                                                                                                                                                                                 | ~80          |
+| `CommandGuards.java`        | unchanged (minus `requireUser`, see Phase 1)                                                                                                                                                                                                                 | ~80          |
 
-**56 files → 14. 12 packages → 1.** Estimated ~2,600 lines (down ~30%), almost all of the
+Note on `AdminListener`: `CountDelayListener` is **deleted**, not merged, because `/countdelay`
+is removed (D2). Only `SetupListener`, `PingListener` and `ResyncListener` contribute code.
+
+**56 files → 15. 12 packages → 1.** Estimated ~2,750 lines (down ~27%), almost all of the
 reduction from deleted dead code, deleted per-guild plumbing, and deleted store wrappers —
 not from compressing logic.
 
@@ -215,15 +251,18 @@ not from compressing logic.
 
 ```java
 public final class BotConfig {
+    public static final long OWNER_ID = 733113260496126053L;  // ! bypass, suggestion DMs
+
     public static final BotConfig PROD = new BotConfig(
         712304553931833385L,   // guild
         1391997959557746800L,  // counting channel
-        1428562709498171472L,  // log thread
-        1428562709498171472L,  // disconnect thread
+        1428562709498171472L,  // log thread: all logs, including disconnect summaries (D4)
         Path.of("data"));
     public static final BotConfig TEST = new BotConfig(
-        <test guild id>, <test counting channel>, <test log thread>,
-        <test disconnect thread>, Path.of("data-test"));
+        1079275994990530633L,  // guild
+        1428109775358398494L,  // counting channel
+        1585603892492898354L,  // log thread
+        Path.of("data-test"));
 
     public static BotConfig active();     // chosen by env var BOT_ENV, default PROD
     public Settings settings;             // the 3 values that stay runtime-tunable
@@ -231,9 +270,13 @@ public final class BotConfig {
 }
 ```
 
+There is no separate disconnect thread and no suggestions thread. `OWNER_ID` replaces the
+one `733113260496126053` literal left after Phase 1 (§1.6) and `GlobalConfig.suggestionsNotifyUserId`.
+
 `Settings` (nested, persisted) keeps only what genuinely changes at runtime:
 `countingDelaySeconds`, `enforceDelete`, `enableLogs`. Channel and guild IDs become
-constants — they have not changed since the file was created.
+constants — they have not changed since the file was created. (The class also carries the two
+unused channel-id fields until Phase 8, purely so a rollback is a jar swap. See §8.)
 
 **Why this is better here:** the per-guild indirection buys the ability to onboard an
 unknown server at runtime. That capability has been exercised zero times in the one
@@ -248,14 +291,14 @@ object every time.
 **Removed:** `SuggestionsService`, `SuggestionsStore`, `SuggestionsState`,
 `SuggestionEntry`, `SuggestCommandListener`, `SuggestResponseListener`.
 
-**Replaced by:** `SuggestionsListener` — one `ListenerAdapter` handling both `suggest` and
-`suggestion_response`, with `static final class Entry` and `static final class State`
-nested, a `JsonStore<State>` field, and the existing `postToSuggestionsChannel` / `dmOwner`
-/ `dmUserForSuggestionResponse` / `sendDm` as private methods.
+**Replaced by:** `SuggestionsListener` — one `ListenerAdapter` handling `/suggest`, with
+`static final class Entry` and `static final class State` nested, a `JsonStore<State>` field, and
+the existing `dmOwner` / `sendDm` as private methods. `SuggestResponseListener` is already gone
+after Phase 1 (D13). `postToSuggestionsChannel` and its `parseId` helper are **deleted** (D4). They
+only ever ran when `suggestionsThreadId` was non-zero, and it never was.
 
 **Why better:** today, changing the suggestion DM wording means locating
-`SuggestionsService.sendDm` — which is not in the file for the command you invoked, and is
-not obviously distinct from `dmUserForSuggestionResponse` sitting twenty lines above it.
+`SuggestionsService.sendDm` — which is not in the file for the command you invoked.
 After: one file, one `Ctrl+F`. `SuggestionsService.attach(JDA)` also disappears — the
 listener already has the JDA instance from the event, so the two-phase
 construct-then-attach dance is unnecessary.
@@ -287,20 +330,22 @@ plain `Log` dependency. `Main` constructs exactly one instance.
 **Why better:** the lazy-creation dance (`getOrCreate`, `markDirtyIfExists`,
 `markDirtyOrCreate`) exists only so that a guild without a goal never spins up a scheduler.
 With one server, the distinction between "exists" and "doesn't exist yet" is gone, and
-`CountingListener` loses three different ways to say "the goal might have changed".
+`CountingListener` loses two different ways to say "the goal might have changed".
 
-### 3.5 Commands: 11 classes → 4
+### 3.5 Commands: 11 classes → 5
 
-**Removed:** `PingListener`, `CountDelayListener`, `ResyncListener`, `SetupListener` →
-merged into `AdminListener`. `LeaderboardListener` → merged into `StatsListener`.
+**Removed:** `PingListener`, `ResyncListener`, `SetupListener` → merged into `AdminListener`.
+`CountDelayListener` → deleted along with the `/countdelay` command (D2). `/setup setdelay`
+is now the only way to change the delay, gated on `MANAGE_SERVER || BAN_MEMBERS`. Everyone who
+could use `/countdelay` (`BAN_MEMBERS`) can still use it. `LeaderboardListener` → merged into `StatsListener`.
 `SuggestCommandListener`/`SuggestResponseListener` → §3.2.
 `AchievementsCommandListener` → renamed `AchievementsListener`.
 
-**Kept:** `CommandGuards` (3 consumers).
+**Kept:** `CommandGuards` (3 consumers) and `GoalCommandListener`.
 
 **Also removed:** `/setup setcountingchannel` and `/setup setlogthread` — they mutate values
 that are now constants. `/setup status` stays (it is the fastest way to confirm a deployment
-took). See Open Question 3.
+took). Decided in D3.
 
 **Why better:** the current split means `/ping` costs a file, an import block and a JDA
 registration line for four lines of behavior, while `/setup` and `/countdelay` — which write
@@ -314,9 +359,13 @@ them makes that drift visible and forces one answer.
 `disconnects/DisconnectDailyState`.
 
 **Replaced by:**
-- `Log.java` — `Log.info/warn/error/debug` (console) and `Log.discord(String)` (the log
-  thread). The `guildId` parameter is gone; the thread id comes from `BotConfig.active()`.
-- `DisconnectListener.java` — the daily summary, with nested `State`.
+- `Log.java` — `Log.info/warn/error/debug` (console), `Log.discord(String)` (the log thread), and
+  `Log.channel()`, which returns the log thread, or `null` when `enableLogs` is off or the thread
+  isn't found. The `guildId` parameter is gone; the thread id comes from `BotConfig.active()`.
+- `DisconnectListener.java` — the disconnect summary, with nested `State`. It posts and edits
+  through `Log.channel()`, so it goes to the same thread as every other log line and respects
+  `enableLogs` like they do (D4). `Log.discord(String)` is not enough here, because the summary has
+  to keep the message id and edit that message later. Phase 6 keeps the summary daily. Phase 7 makes it weekly (D5).
 
 **Why better, concretely:** you have wanted to rework disconnect logging for months and
 could not find the entry point. Today it is spread across six places: the session events in
@@ -330,11 +379,13 @@ is: **`DisconnectListener.java` for behavior, `Log.java` for where lines go.**
 Two defects to fix while in there, both found in this audit:
 - `DisconnectDailyReporter` mutates `store.state()` from both the gateway thread
   (`onSessionDisconnect`) and its own 30-second scheduler without ever taking
-  `DisconnectStore.lock`, which every other store's callers do take. `ensureTodayMessage()`
-  is `synchronized` on the reporter, but `recordDisconnect()` is not.
+  `DisconnectStore.lock`. `ensureTodayMessage()` is `synchronized` on the reporter, but
+  `recordDisconnect()` is not. (`GoalsService` has the same problem: it changes
+  `goalsStore.state()` without `goalsStore.lock`, while `CountingListener` reads it under that
+  lock. Phase 5 fixes it, D14.)
 - `disconnectThreadId` and the guild's `logThreadId` are the *same channel*
   (`1428562709498171472`), reached by two independent code paths with two independent config
-  fields. One channel, one path.
+  fields. One channel, one path. `GlobalConfig.disconnectThreadId` is deleted.
 
 ---
 
@@ -343,16 +394,23 @@ Two defects to fix while in there, both found in this audit:
 Each phase is a separate build, a separate deploy, and independently revertable. Phases run
 in order; the dependency notes say why.
 
-| # | Phase                                                      | Depends on | Risk     |
-|---|------------------------------------------------------------|------------|----------|
-| 0 | Safety net: Jackson hardening + backups + baseline capture | —          | Low      |
-| 1 | Delete dead code                                           | 0          | Low      |
-| 2 | Collapse multi-server to one server                        | 1          | **High** |
-| 3 | Suggestions 6→1                                            | 2          | Low      |
-| 4 | Achievements 13→2                                          | 2          | Medium   |
-| 5 | Goals, stats, commands consolidation                       | 2          | Medium   |
-| 6 | Logging + disconnect unification                           | 2, 5       | Medium   |
-| 7 | Optional: flatten packages, tidy `data/`                   | 3–6        | Low      |
+| # | Phase                                                 | Depends on | Risk     |
+|---|-------------------------------------------------------|------------|----------|
+| 0 | Safety net + test isolation                           | —          | Low      |
+| 1 | Delete dead code                                      | 0          | Low      |
+| 2 | Collapse multi-server to one server                   | 1          | **High** |
+| 3 | Suggestions 6→1                                       | 2          | Low      |
+| 4 | Achievements 13→2                                     | 2          | Medium   |
+| 5 | Goals, stats, commands consolidation                  | 2          | Medium   |
+| 6 | Logging + disconnect unification (restructure only)   | 2, 5       | Medium   |
+| 7 | Weekly disconnect summary (the one behavior change)   | 6          | Low      |
+| 8 | Optional: flatten packages, tidy `data/`              | 3–7        | Low      |
+
+**Why test isolation belongs in Phase 0:** there is one bot token (D1). A test run therefore
+means a second process on your PC, connected as the *same bot* as prod. Both processes receive
+every event from both servers. Until the prod jar ignores the test server, a local test run
+and prod would both answer every slash command there. So the guild filter has to reach prod
+first, in the lowest-risk phase. Every later phase can then be tested without touching prod.
 
 **Why Phase 2 before 3–6:** `guildId` threads through every feature's public API
 (`LogService.log(guildId, …)`, `achievements.onTrigger(trigger, guildId, userId)`,
@@ -363,97 +421,216 @@ you just settled. De-guild first, then merge into a stable shape.
 **Why Phase 6 after 5:** `Log` absorbs `ConsoleLog`, which every other class imports. Doing
 it last means one mechanical import sweep instead of one per phase.
 
-### Phase 0 — Safety net (no behavior change)
+**Why Phase 7 is separate from Phase 6:** Phase 6 is a pure restructure and Phase 7 changes
+behavior. If the disconnect message misbehaves after Phase 7, you know the cause is the new
+weekly logic and not the merge.
 
-1. `JsonStore` and `TypedConfigStore`: add
+### Phase 0 — Safety net + test isolation
+
+All changes are small and go into existing files. No listener changes.
+
+1. **Jackson hardening. Done in the working tree, uncommitted.** In `JsonStore` and `TypedConfigStore`, add
    `om.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)`. **This is the
-   single most important line in the plan** — see §6.
-2. `JsonStore.loadOrNew()`: on a parse *failure* (as opposed to a missing file), do not
-   silently return defaults. See §6 for why the current behavior can erase a file.
-3. Snapshot `data/` to a dated folder, verified, before anything else.
-4. Capture a behavior baseline on prod: run `/setup status`, `/stats`, `/leaderboard`,
-   `/achievements view`, `/goal view`, `/ping`; screenshot each. Record `sha256` of all six
-   JSON files.
+   single most important line in the plan** (§6.1).
+2. **No overwrite after a bad load.** In `JsonStore.loadOrNew()`, a parse *failure* (as opposed
+   to a missing file) must not silently return defaults that later get flushed over the real file.
+   `TypedConfigStore.loadOrNew()` needs the same rule: after a failed load, the next `/setup`
+   change would save defaults over the real config and blank the channel IDs.
+3. **Environment selection.** `Main` reads `BOT_ENV` (unset or `prod` → prod, `test` → test).
+   `BotPaths.DATA` becomes `Path.of(isTest ? "data-test" : "data")`. The rest of the old
+   multi-guild code doesn't need to know about the environment.
+4. **Guild filter, in one place.** `Main` gives `JDABuilder` an event manager that drops
+   events from any guild except the allowed one before any listener sees them:
+   ```java
+   .setEventManager(new InterfacedEventManager() {
+       @Override public void handle(GenericEvent e) {
+           Guild g = guildOf(e);   // null for session events: ready, disconnect, resume
+           if (g != null && g.getIdLong() != ALLOWED_GUILD_ID) return;
+           super.handle(e);
+       }
+   })
+   ```
+   `guildOf` handles `GenericGuildEvent`, `GenericMessageEvent` (only when `isFromGuild()`), and
+   `GenericInteractionCreateEvent`. `registerGuildCommandsAll` also skips every guild except
+   `ALLOWED_GUILD_ID`, and so does the safety-check loop in `Main`, which doesn't go through
+   events. Prod uses `712304553931833385`. Test uses `1079275994990530633`.
+   This replaces the per-handler `if (guildId != …) return;` guard originally planned for
+   Phase 2, and it survives consolidation: in Phase 2, `ALLOWED_GUILD_ID` just becomes
+   `BotConfig.active().guildId`.
+5. **`RESYNC_HISTORY` 3 → 10** (D6). The `/resync` reply builds "last N messages" from the
+   constant. It already says 10, so users see the same text.
+6. **Clean-shutdown marker.** Add one shutdown hook in `Main` that writes a timestamp to
+   `data/last-clean-shutdown.txt`. If the file updates after you press the hosting panel's Stop
+   button, the JVM got a graceful signal, so the store flush hooks were started as well (§5, D11).
+   Hooks run in parallel, so the marker doesn't prove that each flush finished.
+7. Snapshot `data/`, taken from a fresh `run-sync.bat` pull (§6.4). `backups/archive-2026-12-24T081452Z.tar.gz`
+   matches the 2026-12-24 pull; take a new one if you deploy on a later day.
+8. Capture a behavior baseline on prod: run `/setup status`, `/stats`, `/leaderboard`,
+   `/achievements view`, `/goal view`, and `/ping`, and screenshot each. Record `sha256` of all
+   eight JSON files.
 
-### Phase 1 — Delete dead code (no behavior change)
+**Test-server bootstrap, done once during Phase 0:**
+- Write `data-test/guilds/1079275994990530633/config.json` by hand, before the first local run:
+  ```json
+  {
+    "countingChannelId" : "1428109775358398494",
+    "countingDelaySeconds" : 2,
+    "enforceDelete" : true,
+    "logThreadId" : "1585603892492898354",
+    "enableLogs" : true
+  }
+  ```
+  **Don't use `/setup` in the test server until Phase 0 is on prod.** Prod's current jar receives
+  the same command and would create `data/guilds/1079275994990530633/config.json` on the host. Prod would then
+  count and delete in the test channel too. These IDs become the `BotConfig.TEST` constants in Phase 2.
+- Run the Phase 0 jar locally with `BOT_ENV=test`.
+- Seed `data-test/global/` with copies of **`stats.json` and `achievements.json` only** (D10):
+  - **Not** `suggestions.json`. One entry belongs to another real user, and until Phase 1 removes
+    `/suggestion_response`, testing that command against it would send that person a DM.
+  - **Not** `config.json`. It points disconnect reports at the prod log thread.
+  - **Not** `state.json`, `goals.json` or `disconnects.json`. They hold prod message IDs.
 
-Delete everything in §1.4. Nothing in this list has a caller; the build either compiles or
-tells you the audit was wrong about that item. Two need care:
-- Removing `StatKey` / `GlobalKey` constants requires deleting the matching arms in the
-  `switch` expressions inside `Conditions.UserStatAtLeast.matches` and `GlobalEquals.matches`.
-- `UserStats.negCounts` is a *persisted* field (it appears in `stats.json`). Removing it is
-  only safe after Phase 0 step 1. Its value is always 0.
+**Phase 0 is the one phase that can't get a clean test before prod.** Prod's current jar still
+answers commands in the test server. A local run is still worth doing first: test counting, data
+loading and the shutdown marker, and ignore slash-command results in the test server (two
+processes answer, so one reply succeeds and the other logs an interaction error). Then deploy to
+prod. From here on, every phase gets a clean test.
 
-Also bump `build.gradle` `version` to `10.0-PHASE1-DEADCODE`. The version string is already
-used as a deployment marker (`9.0-GRANTING_ACHIEVEMENTS`); keeping one version per phase makes
-rollback unambiguous about which jar is running.
+### Phase 1 — Delete dead code and `/suggestion_response`
+
+Delete the items in §1.4, **except `UserStats.negCounts`** (D9) and
+`AchievementTrigger.INVALID_COUNT`. Specifics:
+- **Remove `/suggestion_response`** (D13), the only behavior change in this phase: delete
+  `SuggestResponseListener`, its listener and `Commands.slash(...)` registrations in `Main`,
+  `SuggestionsService.getSuggestion` and `dmUserForSuggestionResponse`, and
+  `CommandGuards.requireUser`, which has no other caller. `/suggest`, the owner DM and
+  `suggestions.json` stay as they are.
+- **Keep `UserStats.negCounts`.** 15 users hold non-zero historical values. Nothing reads or
+  writes the field, but deleting it would erase that history for good, and keeping it costs one line.
+- Delete `globalStreakCurrent`/`globalStreakBest` from `AchievementContext.CountingSnapshot`,
+  plus `GlobalKey.GLOBAL_STREAK_CURRENT`/`GLOBAL_STREAK_BEST` and the matching `switch` arms in
+  `Conditions.GlobalEquals.matches` (and `GlobalAtLeast`, which is deleted anyway).
+- **Keep `CountingState.globalStreakCurrent`/`globalStreakBest`.** Here "global" means the whole
+  channel's unbroken run, not "across servers". `/leaderboard` shows it, `markIncorrect` and
+  `onMessageDelete` reset it, and it is persisted in `state.json`. Only the unused copies passed
+  to achievements go away.
+- Removing `StatKey.CORRECT`/`INCORRECT`/`CURRENT_STREAK` also requires deleting the matching
+  arms in `Conditions.UserStatAtLeast.matches`. `UserStatsSnapshot`'s `correct`, `incorrect` and
+  `currentStreak` are then unread and can go too.
+
+Also bump `build.gradle` `version` to `11.0-PHASE1-DEADCODE` (Phase 0 already took
+`10.0-REFACTOR-PHASE0`). The version string is already used as a deploy marker, and one version per phase makes it
+unambiguous which jar is running during a rollback.
 
 ### Phase 2 — Single server
 
-1. Add `BotConfig` with `PROD` and `TEST` profiles (§3.1). **Point `PROD`'s paths at the
-   existing files** — `data/global/stats.json`, `data/guilds/712304553931833385/state.json`,
-   etc. No file moves in this phase (§6).
+1. Add `BotConfig` with `OWNER_ID`, `PROD` and `TEST` (§3.1). **Point each profile's paths at
+   the files that already exist**: `data/global/stats.json`,
+   `data/guilds/712304553931833385/state.json`, and the `data-test/` equivalents. No file moves
+   in this phase (§6.3).
 2. Delete `GuildManager`, `GuildContext`, `GuildJoinListener`, `GuildGoalsServiceRegistry`,
    `GuildConfig`, `GlobalConfig`, `TypedConfigStore`, `SafetyChecks`, `BotPaths`.
-3. Drop the `guildId` parameter from `LogService.log`, `AchievementsService.onTrigger`,
+3. Redistribute `GlobalConfig`'s three fields:
+   - `disconnectThreadId` → the profile's single log thread (D4).
+   - `suggestionsThreadId` → deleted, together with `SuggestionsService.postToSuggestionsChannel`
+     and `parseId` (D4). The deletion happens here rather than in Phase 3 because
+     `GlobalConfig` disappears in this phase.
+   - `suggestionsNotifyUserId` → `BotConfig.OWNER_ID`, which also replaces the
+     `733113260496126053L` literal in `CountingListener`.
+4. Drop the `guildId` parameter from `LogService.log`, `AchievementsService.onTrigger`,
    `AchievementsService.unlockById`, `CountingListener.resyncNow/accept/markIncorrect/
    delete/logDecision`, and `AchievementContext`.
-4. Replace the `onReady` disk-scan loop in `CountingListener` with a single resync of the
+5. Replace the `onReady` disk-scan loop in `CountingListener` with a single resync of the
    configured channel.
-5. Add a hard guard at the top of `onMessageReceived` / `onMessageDelete` /
-   `onSlashCommandInteraction`: `if (guildId != Cfg.guildId) return;`. This also fixes the
-   stray-`GuildContext`-per-guild thread leak from §1.5.
-6. `Main.registerGuildCommandsAll` → register in the one active guild only.
+6. Remove `/setup setcountingchannel` and `/setup setlogthread`: both the `switch` cases in
+   `SetupListener` and their `SubcommandData` entries in `Main` (D3). Four messages tell people to run
+   `/setup setcountingchannel` and must be reworded: two error replies in `GoalCommandListener`, and
+   the "Missing subcommand" reply and the `/setup status` tip in `SetupListener`. `README.md` also
+   mentions it.
+7. Switch the Phase 0 guild filter's `ALLOWED_GUILD_ID` to `BotConfig.active().guildId`.
 
-**What breaks / needs cleanup as a result:**
-- **Stale slash commands in the other 3 guilds.** They were registered by
-  `registerGuildCommandsAll` and Discord keeps them until explicitly cleared. After this
-  phase the bot ignores those guilds, so the commands would appear and then fail silently.
-  Either kick the bot from them, or run one throwaway pass calling
-  `g.updateCommands().queue()` with no commands for each before deleting the loop.
-- **`SuggestionEntry.guildId`** stays in `suggestions.json` (existing rows have it) but stops
-  being meaningful. Keep the field; do not delete it (§6).
-- **`SetupListener.setcountingchannel` / `setlogthread`** become no-ops writing to constants —
-  remove the subcommands *and* their `SubcommandData` entries in `Main`'s registration block,
-  or they stay visible in Discord.
-- **`data/guilds/` directory** becomes a path with one meaningful entry and no scanner. Leave
-  it on disk; the constant points into it. Cosmetic move deferred to Phase 7.
-- **`GoalsService` construction timing** changes: today it is created lazily on first goal
-  activity and attached to JDA by the registry. With one server it is constructed in `Main`
-  and attached after `awaitReady()`, like `LogService` already is. Verify the pinned goal
-  message is edited, not re-created, on the first boot after this phase.
-- **`DisconnectDailyReporter`** was already global — unaffected except for the config read.
+**What breaks or needs cleanup as a result:**
+- **The removed `/setup` subcommands disappear from Discord** when commands re-register at boot.
+  That is intended.
+- **`SuggestionEntry.guildId`** stays in `suggestions.json`, since existing rows have it, but it
+  no longer means anything. Keep the field; do not delete it (§6.2).
+- **`data/global/config.json` is no longer read**, but leave it on disk because the rollback jar
+  reads it.
+- **The `data/guilds/` directory** becomes a path with one meaningful entry and nothing scanning
+  it. Leave it on disk; the constant points into it. Moving it is cosmetic and deferred to Phase 8.
+- **`GoalsService` construction timing changes.** Today it is created lazily, normally by the boot
+  resync, and attached to JDA by the registry. With one server, `Main` constructs it and attaches
+  it after `awaitReady()`, the same way `LogService` is attached. On the first boot after this
+  phase, verify the pinned goal message is edited, not re-created.
+- **`DisconnectDailyReporter`** reads the log thread from `BotConfig` instead of `GlobalConfig`.
+  It is the same channel id, so nothing visible changes.
+- **No stale-command cleanup is needed.** The bot is no longer in any other guild (D12).
 
 ### Phase 3 — Suggestions 6 → 1
 
-Mechanical, per §3.2. No persisted field names change. `SuggestionsService.attach(JDA)` and
-its `volatile JDA jda` field disappear.
+Mechanical, per §3.2. No persisted field names change. `SuggestionsService.attach(JDA)` and its
+`volatile JDA jda` field go away. The thread-posting code was already deleted in Phase 2.
 
 ### Phase 4 — Achievements 13 → 2
 
-Per §3.3. The only real risk is the catalog: `AchievementsCatalog.all()` is the source of
-truth for what `/achievements view` renders and for what ids `/achievements grant` accepts.
-Transcribe it verbatim — id strings must match `achievements.json` exactly (§6).
+Per §3.3. The only real risk is the catalog. `AchievementsCatalog.all()` is the source of truth
+for what `/achievements view` shows and which ids `/achievements grant` accepts, so transcribe it
+verbatim: the id strings must match `achievements.json` exactly (§6.2). **Do not add definitions
+for `decreasing_count_*`** (D8). Their unlock records stay in the JSON untouched.
 
 ### Phase 5 — Goals, stats, commands
 
-Per §3.4 and §3.5. Reconcile the `/setup setdelay` vs `/countdelay` permission drift here
-(Open Question 2). Rename `CommandGuards.requireUser` — it currently returns `true` when the
-user does **not** match, which reads backwards at every call site; the one caller in
-`SuggestResponseListener` compensates with `||`. Rename to `isNotUser`, same behavior.
+Per §3.4 and §3.5:
+- **Delete `CountDelayListener`** and the `Commands.slash("countdelay", …)` registration (D2).
+- **Fix `GoalsService` locking** (D14): take the store's lock wherever `setGoal`, `clearGoal`,
+  `createMessage` and `renderTo` read or change goal state. Don't hold it across Discord calls;
+  their callbacks run later on another thread and must take it themselves.
 
-### Phase 6 — Logging + disconnects
+### Phase 6 — Logging + disconnects (restructure only)
 
-Per §3.6. Merge `ConsoleLog` + `LogService` into `Log`; fold the disconnect classes into
-`DisconnectListener`; move `ZONE`/`TS` into `Log` where the static import already points. Fix
-the unsynchronized state mutation. **This is the phase that unblocks the disconnect rework you
-have been putting off** — it should land as a pure restructure, with the actual behavior
-rework as a separate change afterwards (see Non-Goals).
+Per §3.6:
+- Merge `ConsoleLog` and `LogService` into `Log`.
+- Fold the three disconnect classes into `DisconnectListener`.
+- Move `ZONE`/`TS` from `LogService` into `Log`. `ConsoleLog` has its own private `TS` with a different
+  format (milliseconds, system time zone), so rename one of them to keep console output the same.
+- Fix the unsynchronized state mutation.
 
-### Phase 7 — Optional cleanup
+`DisconnectListener` posts and edits through `Log.channel()`, so the summary respects `enableLogs` (D4).
+`enableLogs` is `true` in prod, so nothing visible changes.
+
+**Set up the seams Phase 7 needs.** Put all period logic in one method, `periodKey(ZonedDateTime)`
+(today it returns `LocalDate.now(zone).format(DAY_KEY)`). The header text stays inside
+`buildMessage`. Phase 7 should then only need to change those two methods and delete the scheduler.
+
+### Phase 7 — Weekly disconnect summary (D5)
+
+**Behavior:**
+- **One message per week** instead of per day, still edited in place as disconnects accumulate.
+  A week runs Monday–Sunday in `America/Los_Angeles`, the zone `LogService.ZONE` already uses.
+- **Condensed to one line** instead of today's four:
+  ```
+  **Disconnects, week of 14/09/2026:** 7 · last 16/09 04:12 → back 16/09 04:12
+  ```
+  This is a starting point. The wording lives in one method and is yours to adjust.
+- **The week's message is created lazily**, on the first disconnect of that week rather than at
+  Monday 00:00, so a week with zero disconnects posts nothing. That means the 30-second rollover
+  scheduler (`scheduleAtFixedRate(this::ensureTodayMessageSafe, 30, 30, SECONDS)`) and its
+  shutdown hook can be deleted (R2). Two other calls create the message without a disconnect and
+  must change too: `onReady`, and `recordReconnect` when a disconnect late on Sunday reconnects on
+  Monday.
+
+**Data: no schema change.** The existing `date` field keeps its `yyyy-MM-dd` format but stores
+the **Monday of the current week** instead of today. `messageId`, `disconnects`,
+`lastDisconnectMs` and `lastReconnectMs` keep their meaning. On the first boot after deploy, the
+stored `date` will almost always be a day that isn't this week's Monday. That triggers the normal
+rollover: counters reset, and a new weekly message is created on the next disconnect. The last
+daily message stays in the channel as it is. If the stored date does happen to be this week's
+Monday, the bot just keeps editing that message, which is also correct.
+
+### Phase 8 — Optional cleanup
 
 Flatten to one package. Optionally move `data/guilds/712304553931833385/*.json` up to `data/`.
-Do this **only** with the bot stopped and a fresh snapshot in hand; it is the one phase that
+Do this **only** with the bot stopped and a fresh snapshot in hand. It is the one phase that
 touches file locations.
 
 ---
@@ -461,7 +638,10 @@ touches file locations.
 ## 5. Service continuity
 
 **Baseline fact: this bot has no hot reload.** Config edits apply live, code does not. Every
-phase ends in stop-jar / swap-jar / start-jar. Realistic window: 10–30 seconds.
+phase ends with stop, swap the jar, start. Realistic window: 10–30 seconds.
+
+**Testing costs no prod downtime.** From Phase 0 on, test builds run on your PC while prod keeps
+running, and the guild filter keeps each process out of the other's server (§7.1).
 
 ### What survives a restart, and what does not
 
@@ -470,62 +650,79 @@ phase ends in stop-jar / swap-jar / start-jar. Realistic window: 10–30 seconds
 | Counting state              | Yes, if stopped gracefully | `state.json`, flushed every 5s + shutdown hook                     |
 | Stats / achievements        | Yes, if stopped gracefully | `stats.json` / `achievements.json`, 10s + hook                     |
 | Goal embed identity         | Yes                        | `goals.json.goalMessageId` — the message is *edited*, not reposted |
-| Daily disconnect message    | Yes                        | `disconnects.json.messageId`                                       |
+| Disconnect summary message  | Yes                        | `disconnects.json.messageId`                                       |
 | Counts sent during downtime | **No**                     | Not received, not validated, not deleted                           |
 
-**The graceful-shutdown dependency is load-bearing.** `JsonStore.startAutoFlush` registers a
-JVM shutdown hook that calls `flushNow()`. A clean stop (SIGTERM / Ctrl-C / `systemctl stop`)
-flushes everything. A `kill -9` skips the hook and loses up to the flush interval: 5s of
-counting state, 10s of stats/achievements/goals/suggestions, 30s of disconnects. **Every
-deploy in this plan must stop the bot gracefully, then verify the JSON mtimes advanced, before
-the jar is swapped.** See Open Question 11.
+### Stopping through the hosting panel
 
-**The real continuity risk is not the outage, it is the resync after it.**
-`CountingListener.RESYNC_HISTORY = 3`. On boot, `onReady` reads the last **3** messages of the
-counting channel and takes the newest parseable number as the current state. If more than 3
-messages land during a 30-second window — entirely plausible in an active counting channel,
-and more so because the bot is not deleting invalid ones while it is down — the resync can
-latch onto the wrong number, or find nothing and reset `lastNumber` to `-1`, which puts the
-channel into "init start" mode and accepts *any* number as the next count. Mitigations, in
-order of preference:
+You stop and restart the bot with the hosting panel's **Stop** and **Restart** buttons (D11).
+Panels like this typically send the process a normal termination signal and force-kill it only
+if it hasn't exited after a grace period. That is typical, not verified for your host, and it
+matters:
 
-1. Deploy during a quiet window and confirm the channel is idle first.
-2. Run `/resync` immediately after every restart and check the reply.
-3. Raise `RESYNC_HISTORY` (see Open Question 6 — the `/resync` reply already claims 10).
+- `JsonStore.startAutoFlush` registers a JVM shutdown hook that calls `flushNow()`. On a graceful
+  stop those hooks run and nothing is lost.
+- On a force-kill they don't run, and you lose up to one flush interval: 5s of counting state and
+  10s of stats, achievements, goals and suggestions. Disconnects and config save immediately.
 
-**Additional per-phase continuity notes:**
+**The Phase 0 marker file answers this once.** After the first Phase 0 deploy, press Stop and
+check that `data/last-clean-shutdown.txt` has a fresh timestamp.
+- **Fresh:** Stop is graceful, and the standing procedure is simply Stop → swap jar → Start.
+- **Not fresh:** the panel is hard-killing the process. Adopt this for every deploy: wait until
+  the counting channel has been idle for 30 seconds (every flush interval has passed), then Stop.
 
-- **Phase 2 is the only phase with a user-visible Discord-side effect beyond the restart:**
-  slash commands are re-registered, so they briefly re-sync in clients, and the removed
-  `/setup` subcommands vanish. Command registration is asynchronous — `Main` queues it after
-  `awaitReady()` — so the commands may lag the restart by a few seconds.
-- **Phase 5** changes which listener owns `/ping`, `/stats`, `/leaderboard`, `/resync`,
-  `/countdelay`, `/setup`. The registered *command shapes* do not change, so no re-register is
-  strictly needed — but do it anyway to keep Discord's view and the code in sync.
-- **Phase 6** touches the goal-embed-adjacent schedulers indirectly (`DisconnectListener` and
-  `GoalsService` both own a `ScheduledExecutorService` with a shutdown hook). Confirm both
-  schedulers still shut down cleanly, or the process will hang on stop and get `kill -9`'d,
-  which loses writes.
-- **No phase requires more than one restart** and none requires a data migration while running.
-  Phase 7 requires the bot to be **stopped**, not merely restarted.
+The JVM waits only for shutdown *hooks*, not for scheduler threads, so a running scheduler can't
+turn a graceful Stop into a force-kill. A hook that blocks could, so keep hooks short.
+
+### Resync after a restart
+
+**The real continuity risk is not the outage, it is the resync after it.** On boot, `onReady`
+reads the last `RESYNC_HISTORY` messages of the counting channel and takes the newest parseable
+number as the current state. At the current value of 3, a burst of messages during the restart
+can make it latch onto the wrong number. Or it finds nothing and resets `lastNumber` to `-1`,
+which puts the channel into "init start" mode where *any* number is accepted as the next count.
+Mitigations:
+
+1. Phase 0 raises `RESYNC_HISTORY` to 10 (D6). This helps only with the "finds nothing" case. The
+   resync always takes the *newest* parseable number, so a wrong number sent during downtime still
+   wins at any history size.
+2. Deploy during a quiet window and confirm the channel is idle first.
+3. Run `/resync` right after every restart and check the number in the reply. If it is wrong, delete
+   the bad message in Discord. Deleting the last accepted count triggers another resync, and also
+   resets the channel streak.
+
+### Per-phase notes
+
+- **Phase 0:** once deployed, local test runs stop affecting prod.
+- **Phase 2:** slash commands re-register, and `/setup setcountingchannel` and `setlogthread`
+  disappear. Registration is queued after `awaitReady()`, so commands may lag the restart by a
+  few seconds.
+- **Phase 1:** `/suggestion_response` disappears when commands re-register.
+- **Phase 5:** `/countdelay` disappears when commands re-register. No other command shape changes.
+- **Phase 6:** no visible change at deploy.
+- **Phase 7:** no Discord-side effect at deploy. The next disconnect posts the first weekly message.
+- **No phase needs more than one restart**, and none migrates data while the bot is running.
+  **Phase 8** requires the bot to be **stopped**, not just restarted.
 
 ---
 
 ## 6. Data safety
 
-Six live files. `data/global/achievements.json` (~140 users) and `data/global/stats.json` are
-irreplaceable — they are the accumulated history of the server.
+Eight live files. `data/global/achievements.json` (153 users) and `data/global/stats.json`
+(165 users, both as of 2026-12-24) are irreplaceable: they are the accumulated history of the server.
 
 ```
-data/global/achievements.json   achievement unlocks, ~140 users
+data/global/achievements.json   achievement unlocks, 153 users
 data/global/stats.json          fame/shame/streaks per user
 data/global/suggestions.json    nextId + entries
-data/global/config.json         disconnect thread, suggestions notify
-data/global/disconnects.json    today's counters + messageId
+data/global/config.json         disconnect thread, suggestions notify (unread after Phase 2)
+data/global/disconnects.json    current summary period + messageId
 data/guilds/712304553931833385/{config,state,goals}.json
 ```
 
 ### 6.1 The critical finding: Jackson will erase a file on a schema change
+
+This describes the jar on prod now. Fix 1 below is in the working tree; fix 2 is not started.
 
 `JsonStore` and `TypedConfigStore` both build a bare `new ObjectMapper()`, which has
 `FAIL_ON_UNKNOWN_PROPERTIES` **enabled** by default. Then `JsonStore.loadOrNew()` does:
@@ -536,185 +733,212 @@ catch (Exception e) { ConsoleLog.error(...); }
 return defaultSupplier.get();          // <- silently starts empty
 ```
 
-So if any persisted class loses a field — `UserStats.negCounts`, `SuggestionEntry.guildId`,
-`GuildConfig.logThreadId` — the next boot throws on load, logs an ERROR, **starts with an
-empty object in memory**, and then the 10-second auto-flush **overwrites the real file with
-the empty one.** The error scrolls past in console output; the first symptom is an empty
-leaderboard.
+Suppose a persisted class loses a field, for example `SuggestionEntry.guildId` or
+`GuildConfig.logThreadId`. The next boot throws on load, logs an ERROR, and **starts with an empty
+object in memory**. As soon as anything changes that object, the auto-flush **overwrites the real
+file with the nearly empty one.**
+The error scrolls past in the console, and the first symptom is an empty leaderboard.
 
-**Required, before any field is removed (Phase 0):**
+**Required before any field is removed (Phase 0):**
 
-1. `om.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)` in both
-   `JsonStore` and `TypedConfigStore`.
-2. Distinguish "file missing" (fine, use defaults) from "file present but unparseable" (not
-   fine). On a parse failure, either refuse to start, or set a `loadFailed` flag that makes
-   `flushNow()` a no-op so a bad read can never overwrite a good file.
-
-This is the one behavior change permitted under Non-Goals, because it exists specifically to
-protect the refactor.
+1. `om.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)` in both `JsonStore`
+   and `TypedConfigStore`. (Done, uncommitted.)
+2. In both classes, distinguish a missing file (fine, use defaults) from a file that exists but can't be parsed
+   (not fine). On a parse failure, either refuse to start, or set a `loadFailed` flag that makes
+   `flushNow()` (and `TypedConfigStore.save()`) do nothing, so a bad read can never overwrite a good
+   file.
 
 ### 6.2 What is safe and what is not
 
-**Safe — class and package renames do not touch JSON.** Jackson writes field names, never type
-names. `SuggestionsState` → `SuggestionsListener.State`, `achievements.AchievementsState` →
-`Achievements.State`, package flattening — all invisible to the data. Requirements: nested
-classes must be `static`, and must keep a public no-arg constructor (`SuggestionEntry` already
-has one alongside its 6-arg constructor — keep both).
+**Safe: renaming classes and packages.** Jackson writes field names, never type names.
+`SuggestionsState` → `SuggestionsListener.State`, `achievements.AchievementsState` →
+`Achievements.State`, and flattening packages are all invisible to the data. Nested classes must
+be `static` and keep a public no-arg constructor. `SuggestionEntry` already has one alongside its
+6-arg constructor; keep both.
 
-**Safe — `Map<Long, X>` keys.** Jackson writes them as JSON strings (`"385943549331636226"`)
-and reads them back as `Long`. Unchanged as long as the field name and declared type are
-unchanged.
+**Safe: `Map<Long, X>` keys.** Jackson writes them as JSON strings (`"385943549331636226"`) and
+reads them back as `Long`. That holds as long as the field name and declared type stay the same.
 
-**Not safe — renaming a field.** `UserStats.correct`, `UserAchievements.unlockedAtMillis`,
-`CountingState.lastNumber`, `GoalState.goalMessageId`, `SuggestionsState.nextId`, and every
-other persisted field name must survive this refactor **byte-identical**. No phase in this plan
-renames one. If a rename ever becomes desirable, it needs `@JsonAlias`, not courage.
+**Not safe: renaming a field.** `UserStats.correct`, `UserAchievements.unlockedAtMillis`,
+`CountingState.lastNumber`, `GoalState.goalMessageId`, `SuggestionsState.nextId` and every other
+persisted field name must survive this refactor **unchanged**. No phase in this plan renames one.
+If a rename is ever wanted, it needs `@JsonAlias`.
 
-**Not safe — the achievement id strings.** `achievements.json` keys unlocks by the id string
-from `AchievementsCatalog` (`"streak_100"`, `"goal_winner"`, `"cause_fail"`). Phase 4
-transcribes the catalog into a new file; a typo in an id silently un-awards that achievement
-for everyone. **Verification step for Phase 4:** extract the id list from the old and new
-catalogs and diff them before deploying.
+**Not safe: the achievement id strings.** `achievements.json` keys unlocks by the id string from
+`AchievementsCatalog` (`"streak_100"`, `"goal_winner"`, `"cause_fail"`). Phase 4 copies the
+catalog into a new file, and a typo in an id silently takes that achievement away from everyone.
+**Phase 4 verification:** extract the id lists from the old and new catalogs and diff them before
+deploying.
 
-**Already-orphaned ids — leave them alone.** `achievements.json` contains `decreasing_count_1`,
-`decreasing_count_10`, `decreasing_count_100` for real users, but `AchievementsCatalog.all()`
-has no such definitions — they were removed at some point and the unlock records outlived them.
-They render as nothing today (`/achievements view` iterates `defs()`, not the user's map). Do
-**not** prune them from the JSON; if the defs are ever restored, the unlocks come back. See
-Open Question 8.
+**Kept on purpose, even though no code uses them:**
 
-### 6.3 Path handling — no file moves until Phase 7
+| Data                                                | Why it stays                                                                                             |
+|-----------------------------------------------------|----------------------------------------------------------------------------------------------------------|
+| `UserStats.negCounts`                               | 15 users hold non-zero history from the removed decreasing-count feature (D9)                            |
+| `decreasing_count_1/10/100` unlocks                 | 15 users hold them. They already don't render, and pruning them would mean a migration script run against the most valuable file for no visible gain (D8) |
+| `SuggestionEntry.guildId`                           | Present on every existing row. Removing the field is pure risk                                           |
+| `CountingState.globalStreakCurrent/Best`            | Still live: the channel-wide streak shown in `/leaderboard` (D9)                                         |
+| `data/global/config.json` on disk                   | Unread after Phase 2, but a rolled-back jar needs it                                                     |
+| `GuildConfig` fields in `Settings` (through Phase 7) | Lets the Phase 2 rollback be just a jar swap (§8)                                                       |
 
-Phases 0–6 change only which *code* resolves the paths. `BotConfig.PROD` points at the existing
-locations verbatim, including `data/guilds/712304553931833385/`. The directory name looks
-vestigial after Phase 2; that is fine. A refactor that both restructures code and moves data
-cannot be bisected when something goes wrong.
+### 6.3 Path handling — no file moves until Phase 8
 
-### 6.4 The deployment scripts are a live hazard
+Phases 0–7 change only which *code* resolves the paths. `BotConfig.PROD` points at the existing
+locations exactly as they are, including `data/guilds/712304553931833385/`. The directory name
+looks leftover after Phase 2, and that's fine. If a refactor restructures code and moves data at
+the same time, you can't tell which one broke something.
 
-`syncStuff/push-data.txt` runs:
+### 6.4 The deploy scripts are a live hazard
+
+`syncStuff/pushLocal/push-data.txt` runs:
 
 ```
 synchronize remote "…\JavaCountingBot\data" "data" -mirror -delete
 ```
 
-That pushes **local** `data/` over **prod** `data/`, mirroring and deleting. If it is run while
-local `data/` holds a stale snapshot — which it will, constantly, during this refactor —
-**prod's `achievements.json` and `stats.json` are overwritten with old data and any prod-only
-file is deleted.** `run-sync.bat` is the safe direction (prod → local, also `-mirror -delete`,
-so it clobbers local instead).
+That pushes **local** `data/` over **prod** `data/`, mirroring and deleting. If local `data/`
+holds a stale snapshot when you run it, and during this refactor it often will, **prod's
+`achievements.json` and `stats.json` get overwritten with old data and any prod-only file is
+deleted.** `syncStuff/pullServer/run-sync.bat` is the safe direction: prod → local, also `-mirror -delete`, so it
+overwrites your local copy instead.
+
+`data-test/` sits next to `data/`, not inside it, so neither script ever copies test data to or
+from prod. Add `/data-test/` and `/backups/` to `.gitignore` next to `/data/`. Neither is ignored
+yet, and `backups/` holds real users' IDs and suggestions.
 
 Rules for the duration of this refactor:
-- Never run `run-push.bat` unless the intent is explicitly "overwrite prod data", and only
-  immediately after a `run-sync.bat`.
-- Take the dated snapshot **from the pulled copy**, not from whatever is in local `data/`.
-- Deploy *code* by copying the shadow jar only. Data and code should never move in the same
-  operation.
+- Never run `run-push.bat` unless you explicitly mean "overwrite prod data", and only right
+  after a `run-sync.bat`.
+- Take the dated snapshot **from the freshly pulled copy**, not from whatever is in local `data/`.
+- Deploy *code* by copying the shadow jar only. Data and code never move in the same operation.
 
 ### 6.5 Per-phase data checklist
 
-Before every deploy: `run-sync.bat` → copy `data/` to `backup/data-YYYY-MM-DD-phaseN/` →
-`sha256` all six files → record them.
-After every deploy: confirm all six files still parse, confirm `achievements.json` and
-`stats.json` byte sizes did not shrink, confirm the six baseline commands from Phase 0 give
-matching output.
+**Before every deploy:** run `run-sync.bat`, copy `data/` to `backups/data-YYYY-MM-DD-phaseN/`,
+and record the `sha256` of all eight files.
+
+**After every deploy:**
+- Confirm all eight files still parse.
+- Confirm `achievements.json` and `stats.json` did not shrink.
+- Confirm the six Phase 0 baseline commands give matching output.
+- Spot-check that the `negCounts` and `decreasing_count_` counts are still 15 each.
 
 ---
 
 ## 7. Testing on the second server
 
-The test server exists so that no phase is first exercised in production.
+The test server exists so that no phase from Phase 1 on runs in production first.
 
-### 7.1 Setup required before Phase 2
+### 7.1 How testing works with one token
 
-- Hardcode the test guild id, counting channel, and log thread into `BotConfig.TEST`.
-- **`BotConfig.TEST.dataDir = Path.of("data-test")`.** The test profile must never open a prod
-  JSON file. This is not optional — a local run with a shared data dir will flush over prod
-  state.
-- Seed `data-test/` with a *copy* of prod data (real shapes, real volume) so the achievements
-  and stats paths run against realistic content rather than an empty map.
-- Selection via `BOT_ENV=test`, read in `Main` alongside `DISCORD_TOKEN`.
+| Process | Runs on  | `BOT_ENV` | Token             | Data dir     | Sees                |
+|---------|----------|-----------|-------------------|--------------|---------------------|
+| Prod    | host     | unset     | `DISCORD_TOKEN`   | `data/`      | prod server only    |
+| Test    | your PC  | `test`    | same token        | `data-test/` | test server only    |
+
+- Both processes connect as the same bot at the same time, and both receive every event from both
+  servers. The Phase 0 guild filter drops the other server's events before any listener runs.
+- Neither process can touch the other's files: they are on different machines, and the data
+  folders have different names anyway.
+- Each process registers slash commands only in its own server, so neither overwrites the other's
+  command set.
+- **Sanity check the first time both run together:** `/ping` in the test server gets exactly one
+  "Pong!", and the prod console shows nothing. Count once in the prod channel; the local console
+  shows nothing.
+- Test data is separate (D10) and seeded as described in Phase 0.
 
 ### 7.2 Per-phase test checklist
 
-Run on the test server, with the test profile, before the same jar touches prod.
+Run on the test server with the test profile before the same jar touches prod.
 
-**Every phase (regression sweep — ~5 minutes):**
-1. Boot; confirm no ERROR lines; confirm the boot resync reports a sensible last number.
-2. Count three valid numbers with two different accounts → all accepted, number advances.
-3. Send a wrong number → deleted, shame incremented, global streak reset.
-4. Send the same number twice from one account → second deleted.
-5. Send a non-number → deleted.
-6. Count twice within `countingDelaySeconds` → deleted, **shame not incremented**.
-7. `/stats`, `/leaderboard`, `/achievements view` → non-empty, plausible.
-8. Stop gracefully; confirm every JSON mtime advanced; restart; confirm state carried over.
+**Every phase (regression sweep, about 5 minutes; you and your alt account):**
+1. Boot; confirm no ERROR lines and that the boot resync reports a sensible last number.
+2. Count three valid numbers, alternating accounts → all accepted, number advances.
+3. Send a wrong number → deleted, shame incremented, channel streak reset.
+4. Send the next number twice from the same account → second one deleted.
+5. Send a non-number → deleted. Send `!test` from the owner account → ignored, not deleted (D7).
+6. Cooldown: run `/setup setdelay 60`, then count A, B, A, alternating accounts. The second A is
+   deleted, **shame not incremented**. Set the delay back to 2. (Counting twice in a row from one
+   account hits the "same user twice" rule from step 4 first, which does add shame.)
+7. `/stats`, `/leaderboard`, `/achievements view` → non-empty and plausible (seeded data).
+8. Stop locally with Ctrl+C; confirm JSON mtimes advanced and the shutdown marker updated;
+   restart; confirm state carried over.
 
 **Phase-specific additions:**
-- *Phase 0:* corrupt a copy of `stats.json` deliberately → confirm the bot refuses to overwrite
-  it. Add a junk field to a copy → confirm it loads.
-- *Phase 1:* diff `/achievements view` output before and after — must be identical.
-- *Phase 2:* invite the test bot to a *third* throwaway guild and confirm it is fully inert
-  there (no counting, no context created, no thread started). Confirm `/setup status` reflects
-  the constants. Confirm the goal embed is **edited**, not reposted.
-- *Phase 3:* `/suggest` → check `nextId` increments, the entry appends, the owner DM lands.
-  `/suggestion_response` on an existing id → DM lands; on a missing id → clean error. Confirm
-  pre-existing entries in `suggestions.json` still load.
-- *Phase 4:* diff the old and new catalog id lists (§6.2). Hit a real unlock — count to a
-  `count_*` milestone on the test server. `/achievements grant` a known id, an already-held id,
-  and a garbage id → three distinct replies.
-- *Phase 5:* every command still responds: `/ping /stats /leaderboard /resync /countdelay
-  /setup status /goal set|clear|view /suggest /achievements view|grant`. Confirm the permission
-  gate on `/countdelay` matches whatever Open Question 2 decides.
-- *Phase 6:* force a disconnect (kill the network for ~30s) → confirm one daily message is
-  created and then *edited*, not duplicated. Confirm log lines still reach the log thread and
-  the console. Let it cross local midnight if feasible, or fake the date key.
+- *Phase 0:* corrupt a copy of `stats.json`, then of the test server's `config.json` → confirm the
+  bot refuses to overwrite either. Add a junk
+  field to a copy → confirm it loads. Command results in the test server don't count yet (two
+  responders, see Phase 0). After deploying to prod, run the §7.1 sanity check. Press Stop on the
+  panel and check the marker file (§5).
+- *Phase 1:* `/suggestion_response` is gone from the command picker and `/suggest` still works. Diff `/achievements view` output before and after; it must be identical. Confirm
+  `negCounts` values in `data-test/global/stats.json` survive a flush.
+- *Phase 2:* `/setup status` reflects the constants, and its tip no longer names a removed command. `setcountingchannel` and `setlogthread` are
+  gone from the command picker. The goal embed is **edited**, not reposted. `/suggest` still DMs
+  the owner. Re-run the §7.1 cross-server check in both directions.
+- *Phase 3:* `/suggest` → `nextId` increments, the entry is appended, and the owner DM arrives.
+- *Phase 4:* diff the old and new catalog id lists (§6.2). Trigger a real unlock by counting to a
+  `count_*` milestone. `/achievements grant` a known id, an already-held id, and a garbage id →
+  three distinct replies. `decreasing_count_` unlocks are still present in the JSON after a flush.
+- *Phase 5:* every command still responds: `/ping /stats /leaderboard /resync /setup status
+  /setup setdelay /setup setenforcedelete /setup setenablelogs /goal set|clear|view /suggest
+  /achievements view|grant`. `/countdelay` is gone. `/setup setdelay` from
+  your alt account without permissions → denied.
+- *Phase 6:* disable your PC's network adapter for about 30s → one disconnect message is created,
+  then **edited** on the next disconnect, not duplicated. Log lines still reach the log thread and
+  the console. With `/setup setenablelogs false`, a disconnect posts nothing; turn it back on.
+- *Phase 7:* set `date` in `data-test/global/disconnects.json` to last week's Monday and restart →
+  the next disconnect creates a new one-line weekly message, and a second disconnect edits it.
+  A restart with no disconnect posts nothing.
 
 ### 7.3 Promoting to prod
 
-Same jar, `BOT_ENV` unset (defaults to `PROD`). Never rebuild between test and prod — ship the
-exact artifact that passed.
+Upload the same jar and leave `BOT_ENV` unset, so it defaults to prod. Never rebuild between test
+and prod; ship the exact file that passed.
 
 ---
 
 ## 8. Rollback
 
-Rollback of **code** is cheap; rollback of **data** is not, because the new build starts
-flushing within 5–30 seconds of boot. Rollback windows are therefore short by nature.
+Rolling back **code** is cheap. Rolling back **data** is not, because the new build starts
+flushing within 5–30 seconds of boot, so rollback windows are short by nature.
 
 **Standing procedure, every phase:**
-1. Keep the previous phase's shadow jar on the server as `countingbot-<version>.jar` (versions
-   come from `build.gradle`, one per phase — `10.0-PHASE1-DEADCODE`,
-   `11.0-PHASE2-SINGLESERVER`, …).
-2. Keep `backup/data-YYYY-MM-DD-phaseN/` from §6.5.
-3. Roll back: stop gracefully → restore the previous jar → **restore data only if the new build
-   wrote something wrong** → start → `/resync` → verify against the Phase 0 baseline.
+1. Keep the previous phase's shadow jar on the server as `countingbot-<version>.jar`. Versions
+   come from `build.gradle`, one per phase: `11.0-PHASE1-DEADCODE`, `12.0-PHASE2-SINGLESERVER`, …
+2. Keep `backups/data-YYYY-MM-DD-phaseN/` from §6.5.
+3. To roll back: Stop → restore the previous jar → **restore data only if the new build wrote
+   something wrong** → Start → `/resync` → check against the Phase 0 baseline.
 
-**Abort triggers — stop and roll back immediately if, within 2 minutes of boot:**
-- any `JsonStore ... failed to load` or `starting fresh` line appears in the console;
+**Abort triggers.** Stop and roll back immediately if any of these happen within 2 minutes of boot:
+- a `Failed to load ...` line appears in the console (from `JsonStore` or `TypedConfigStore`);
 - `/leaderboard` or `/achievements view` comes back empty or visibly shorter;
-- any `data/` file shrinks materially versus the snapshot;
-- a second goal embed or a second daily disconnect message is posted (means `goals.json` /
-  `disconnects.json` lost its `messageId`);
+- any `data/` file shrinks noticeably compared with the snapshot;
+- a second goal embed or a duplicate disconnect message is posted (meaning `goals.json` or
+  `disconnects.json` lost its `messageId`). For the goal embed, check the console first: today's code
+  also reposts it if Discord fails to return the old message for any reason;
 - valid counts are being deleted, or invalid ones are not.
 
 **Phase-specific notes:**
-- *Phase 0/1:* pure code. Restore the jar; data is untouched by design.
-- *Phase 2 — the one with a data-shaped rollback.* The old build reads
+- *Phase 0:* jar swap, data untouched. **Stop any local test process first:** rolling back removes
+  prod's guild filter, so a running test process would go back to double-answering commands.
+- *Phase 1:* jar swap. `negCounts` is kept, so the old jar reads `stats.json` exactly as before.
+- *Phase 2 is the one with a data-shaped rollback.* The old build reads
   `data/guilds/<id>/config.json` through `GuildConfig`; the new one reads the same file through
-  `BotConfig.Settings`. If the field sets diverge, the old build may not read back what the new
-  one wrote. **Mitigation: make Phase 2's `Settings` a field-for-field superset of
-  `GuildConfig`** (`countingChannelId`, `countingDelaySeconds`, `enforceDelete`, `logThreadId`,
-  `enableLogs`) even though channel ids are now constants — it costs two dead fields and makes
-  the rollback purely a jar swap. Drop them in Phase 7 if ever.
-  Also: stale slash commands in the other guilds do not come back on rollback if they were
-  explicitly cleared. Clearing them is a one-way door — do it after Phase 2 has been stable for
-  a few days, not during it.
-- *Phase 3/4/5/6:* no persisted field changes, so rollback is a jar swap. The exception is
-  Phase 4 shipping with a mistyped achievement id: that is *not* corruption — the JSON keeps the
-  unlock, it just stops rendering — so fix forward rather than restoring data.
-- *If a rollback happens more than ~60 seconds after boot,* prefer keeping the new data and
-  fixing forward. Restoring an older `stats.json`/`achievements.json` discards every count that
-  happened in between, which is real user-visible loss.
+  `BotConfig.Settings`. If their field sets differ, the old build may not read back what the new
+  one wrote. **Mitigation: make `Settings` contain every `GuildConfig` field** (`countingChannelId`,
+  `countingDelaySeconds`, `enforceDelete`, `logThreadId`, `enableLogs`) even though the channel ids
+  are now constants. That costs two unused fields and makes the rollback just a jar swap; drop them
+  in Phase 8 if ever. `data/global/config.json` is left on disk for the same reason. After a
+  rollback, the old jar re-registers `/setup setcountingchannel` and `setlogthread`.
+- *Phases 3–6:* no persisted field changes, so rollback is a jar swap. Rolling back Phase 5 brings
+  `/countdelay` back, because the old jar registers it. One exception in Phase 4: a mistyped
+  achievement id is *not* corruption (the JSON keeps the unlock, it just stops showing), so fix
+  forward rather than restoring data.
+- *Phase 7:* jar swap, no data restore. The old jar reads `date` (a Monday), sees it isn't today,
+  and rolls over to a daily message.
+- *If a rollback happens more than about 60 seconds after boot,* prefer keeping the new data and
+  fixing forward. Restoring an older `stats.json` or `achievements.json` throws away every count
+  since the snapshot, which users would notice.
 
 ---
 
@@ -724,84 +948,68 @@ This is a **simplification pass**. Explicitly out of scope:
 
 - **No new features.** No new commands, no new achievements, no new config options, no
   autocomplete for `/achievements grant`, no database.
-- **No behavior changes to the counting rules.** Strict parsing, the comma rules, the cooldown,
-  "same user twice", delete-on-invalid, "don't shame cooldown violations", the `!`-prefix
-  bypass, the saboteur/`goal_winner` unlocks — all preserved exactly.
-  `CountVerifier.parseStrictCount` moves; it does not change.
-- **No message-text changes.** Embeds, DM wording, and log lines stay byte-identical, so a
-  before/after diff is a valid correctness check.
-- **The disconnect logging rework itself is not in this plan.** Phase 6 *unblocks* it by putting
-  everything in one file. Actually changing what gets logged is the next project — keeping them
-  separate is what makes Phase 6 safely revertable.
-- **No re-adding multi-server support** "just in case". The test server is hardcoded, not
-  generalized. If a third server ever matters, add a third constant.
-- **No test framework.** Zero tests exist; introducing JUnit is a worthwhile separate project,
-  not a precondition. §7 is the substitute.
+- **No changes to the counting rules.** Strict parsing, the comma rules, the cooldown, "same user
+  twice", delete-on-invalid, not shaming cooldown violations, the owner's `!`-prefix bypass (D7),
+  and the saboteur and `goal_winner` unlocks all stay exactly as they are.
+  `CountVerifier.parseStrictCount` moves but does not change.
+- **No message-text changes**, except the disconnect summary in Phase 7 and the four messages in
+  Phase 2 that name a removed command. Embeds, DM wording and
+  log lines stay identical, so a before/after diff is a valid correctness check.
+- **No multi-server support "just in case".** The test server is hardcoded, not generalized. If a
+  third server ever matters, add a third constant.
+- **No test framework.** No tests exist; adding JUnit is a worthwhile separate project, not a
+  prerequisite. §7 stands in for it.
 - **No dependency upgrades**, no Gradle restructuring, no Java version change.
-- **No data migration.** Same files, same field names, same locations (through Phase 6).
-- **Two deliberate exceptions**, both included because the refactor is unsafe without them: the
-  Jackson hardening in §6.1, and the `DisconnectListener` locking fix in §3.6.
+- **No data migration.** Same files, same field names, same locations through Phase 7. Orphaned
+  data is kept, not pruned (§6.2).
+
+**Deliberate exceptions.** Each one either protects the refactor or was decided by you (§10.1):
+
+| Exception                                                          | Reason                   | Phase |
+|--------------------------------------------------------------------|--------------------------|-------|
+| Jackson hardening + no overwrite after a bad load                  | Data safety (§6.1)       | 0     |
+| `BOT_ENV`, `data-test/`, guild filter                              | One-token testing (D1)   | 0     |
+| `RESYNC_HISTORY` 3 → 10                                            | Restart safety (D6)      | 0     |
+| Clean-shutdown marker file                                         | Verify Stop button (D11) | 0     |
+| Remove `/suggestion_response`                                      | D13                      | 1     |
+| Remove `/setup setcountingchannel`, `/setup setlogthread`          | D3                       | 2     |
+| Reword the four messages that name `/setup setcountingchannel`     | D3                       | 2     |
+| Delete suggestions thread posting                                  | D4                       | 2     |
+| Remove `/countdelay`                                               | D2                       | 5     |
+| `GoalsService` locking fix                                         | Correctness (D14)        | 5     |
+| Disconnect summary goes through `Log`, respects `enableLogs`       | D4                       | 6     |
+| `DisconnectListener` locking fix                                   | Correctness (§3.6)       | 6     |
+| Weekly one-line disconnect summary, 30s scheduler removed          | D5                       | 7     |
 
 ---
 
-## 10. Open questions
+## 10. Decisions and remaining questions
 
-Answers needed before the phase in brackets can be planned in detail.
+### 10.1 Decisions (owner's answers, 2026-09-17 unless dated)
 
-1. **Test bot: separate Discord application and token, or the same bot in both servers?**
-   [blocks Phase 2 testing] If it is the same token, a local test run and the prod process are
-   the *same bot user* — both would receive prod messages and both would try to delete them,
-   double-counting stats. Strong recommendation: a second application with its own token.
-   Confirm before §7 setup.
+| #   | Question                                   | Decision                                                                                                                                                                           | Applied in    |
+|-----|--------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------|
+| D1  | Separate test bot?                         | No. One application, one token, two servers. Isolation comes from a guild filter plus `data-test/`, and a test process can run alongside prod.                                      | Phase 0, §7   |
+| D2  | `/countdelay` vs `/setup setdelay`         | Keep `/setup setdelay` (`MANAGE_SERVER` or `BAN_MEMBERS`). Remove `/countdelay`.                                                                                                   | Phase 5       |
+| D3  | `setcountingchannel` / `setlogthread`      | Remove both. Keep `/setup status`.                                                                                                                                                 | Phase 2       |
+| D4  | Suggestions thread                         | Delete `postToSuggestionsChannel` and `suggestionsThreadId`. All Discord logging, disconnect summaries included, goes to the single log thread. Owner DMs for suggestions stay.     | Phases 2, 6   |
+| D5  | Disconnect rework                          | One condensed message per week instead of per day.                                                                                                                                 | Phase 7       |
+| D6  | `RESYNC_HISTORY`                           | 10.                                                                                                                                                                                | Phase 0       |
+| D7  | Owner `!`-prefix bypass                    | Intended. Kept unchanged.                                                                                                                                                          | —             |
+| D8  | `decreasing_count_*` unlocks               | Removed on purpose; my call was to leave the records in the JSON and not restore definitions. Pruning would mean a migration script against the most valuable file for no visible gain. | Phase 4       |
+| D9  | Unused achievement/stat code               | Delete `Conditions.allOf/anyOf/globalAtLeast`, unused `StatKey`/`GlobalKey` constants, and `AchievementContext`'s streak snapshot copies (no condition reads them, and re-adding is two lines). **Keep** `UserStats.negCounts` (15 users non-zero) and `CountingState.globalStreak*` (live in `/leaderboard`). | Phase 1       |
+| D10 | Test data                                  | Separate `data-test/`, seeded with `stats.json` and `achievements.json` only.                                                                                                      | Phase 0       |
+| D11 | How the bot is stopped                     | Hosting panel Stop/Restart. Whether that is graceful gets verified with the Phase 0 marker file.                                                                                   | Phase 0, §5   |
+| D12 | Other guilds                               | Bot removed from them. Only prod and test remain, so no command cleanup is needed.                                                                                                 | —             |
+| D13 | `/suggestion_response` (2026-12-24)        | Remove it. The bot is small enough for the owner to message people directly. `/suggest` stays. | Phase 1       |
+| D14 | `GoalsService` locking (2026-12-24)        | Fix it. | Phase 5       |
+| D15 | Test server IDs (2026-12-24)               | Guild `1079275994990530633`, counting channel `1428109775358398494`, log thread `1585603892492898354`. | Phases 0, 2   |
 
-2. **`/countdelay` vs `/setup setdelay` — which one survives?** [Phase 5] They write the same
-   `countingDelaySeconds` field with different permission gates (`BAN_MEMBERS` vs
-   `MANAGE_SERVER || BAN_MEMBERS`). Recommendation: keep `/setup setdelay`, drop `/countdelay`.
+### 10.2 Remaining question
 
-3. **Should `/setup setcountingchannel` and `/setup setlogthread` be removed entirely?**
-   [Phase 2] They configure values that become compile-time constants. Removing them means a
-   channel change requires a rebuild — fine if channels never move, a real annoyance if they do.
-   Recommendation: remove; keep `/setup status`.
+Nothing blocks any phase before Phase 7.
 
-4. **`suggestionsThreadId` is `"0"` in prod, so `postToSuggestionsChannel` has never run.**
-   [Phase 3] Was posting suggestions to a thread ever wanted? Delete the method, or hardcode a
-   real thread id?
-
-5. **What should the disconnect rework actually do?** [shapes Phase 6, blocks the follow-up]
-   Today it posts one message per day and edits it as disconnects accumulate, into the same
-   channel the normal logs go to. What has been bothering you — the format, the once-a-day
-   rollover, sharing a channel with counting logs, the 30-second polling, or missing detail
-   (duration, reason, reconnect count)? Phase 6 only restructures; knowing the target shape
-   means the restructure can put the seams where you'll need them.
-
-6. **`RESYNC_HISTORY = 3`, but `/resync` replies "no valid count found in last 10 messages".**
-   [Phase 2, affects §5] Which is right? 3 is thin for a post-downtime resync. Recommendation:
-   raise to 10 and make the reply read from the constant.
-
-7. **Keep the `!`-prefix bypass for user `733113260496126053` in `CountingListener`?** [Phase 2]
-   Currently any message from you starting with `!` is ignored rather than deleted. Intentional
-   and still wanted?
-
-8. **`decreasing_count_1` / `_10` / `_100` exist in `achievements.json` but have no catalog
-   definitions.** [Phase 4] Were they removed on purpose, or lost? Restore the defs (the unlocks
-   reappear for those users), or leave them orphaned?
-
-9. **Confirm these are safe to delete outright** [Phase 1]: `UserStats.negCounts`, the
-   `globalStreakCurrent`/`globalStreakBest` snapshot fields in `AchievementContext`,
-   `Conditions.allOf`/`anyOf`/`globalAtLeast`, and the unused `StatKey`/`GlobalKey` constants.
-   All are currently unreachable — was anything half-built that should be finished instead of
-   deleted?
-
-10. **Do stats and achievements stay shared, or does the test server get its own?**
-    [Phase 2 + §7] §7 assumes separate (`data-test/`), which means test unlocks and counts do not
-    pollute prod history. Confirm that is what you want, and whether test should be seeded from a
-    copy of prod data or start empty.
-
-11. **How is the bot actually stopped on the server?** [§5, every phase] `systemctl stop`,
-    `screen`/`tmux` + Ctrl-C, a `kill`, or the process just getting killed on reboot? A `kill -9`
-    skips the shutdown hooks and loses up to 30 seconds of writes, which changes the deployment
-    procedure in §5 from "stop and verify" to "flush first, then stop".
-
-12. **Are you keeping the bot in the other 3 guilds?** [Phase 2] If yes, it needs the inert guard
-    plus a one-time command clear. If no, kicking it is simpler and makes the guard a pure safety
-    net.
+- **R2. Weekly summary details** (Phase 7). The plan assumes weeks start on Monday (LA time) and
+  that **a week with no disconnects posts nothing**, which is what lets the 30-second scheduler be
+  deleted. That is the default unless you decide otherwise. If you'd rather see an explicit "0
+  disconnects this week" message, the scheduler stays.
