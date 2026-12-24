@@ -7,13 +7,13 @@ pulled `data/` on 2026-12-24.
 
 **Revision 2 (2026-09-17):** the owner's answers to the open questions are recorded as
 decisions in §10.1 and applied throughout. Main changes: test isolation and the guild filter
-move into Phase 0 (one token serves both servers), a new Phase 7 makes the disconnect summary
+move into Phase 0 (one token served both servers at the time), a new Phase 7 makes the disconnect summary
 weekly, `UserStats.negCounts` is kept (live data showed 15 users with non-zero values), and
 the old optional Phase 7 is now Phase 8.
 
 **Revision 3 (2026-12-24):** re-audit. Stale counts, paths and config values are updated. The
 corrections that change what you do:
-- Phase 0: write the test server's config by hand. Running `/setup` there would also write to prod.
+- Phase 0: write the test server's config by hand (no longer needed with a separate test bot).
 - Phase 0: step 2 must cover `TypedConfigStore` as well as `JsonStore`.
 - Phase 1 also removes `/suggestion_response` (D13).
 - Phase 2: four messages name a command that phase removes.
@@ -22,6 +22,8 @@ corrections that change what you do:
 - §5: raising `RESYNC_HISTORY` doesn't prevent latching onto a wrong number.
 - §7.2: the cooldown test was hitting the "same user twice" rule instead.
 - The test server IDs are filled in, and `GoalsService` locking gets fixed in Phase 5 (D14).
+- After the first live test: testing now uses its own Discord application and token (D1) and a
+  different test server (D15). A webhook replaces the alt account (D17, §7.1).
 
 Goal in one line: **go from 56 classes across 12 packages to ~15 classes, drop
 multi-server, and make "which file do I edit?" answerable without searching.**
@@ -259,9 +261,9 @@ public final class BotConfig {
         1428562709498171472L,  // log thread: all logs, including disconnect summaries (D4)
         Path.of("data"));
     public static final BotConfig TEST = new BotConfig(
-        1079275994990530633L,  // guild
-        1428109775358398494L,  // counting channel
-        1585603892492898354L,  // log thread
+        1428165470766366733L,  // guild
+        1461275135024566386L,  // counting channel
+        1585637402741973072L,  // log thread
         Path.of("data-test"));
 
     public static BotConfig active();     // chosen by env var BOT_ENV, default PROD
@@ -406,11 +408,9 @@ in order; the dependency notes say why.
 | 7 | Weekly disconnect summary (the one behavior change)   | 6          | Low      |
 | 8 | Optional: flatten packages, tidy `data/`              | 3–7        | Low      |
 
-**Why test isolation belongs in Phase 0:** there is one bot token (D1). A test run therefore
-means a second process on your PC, connected as the *same bot* as prod. Both processes receive
-every event from both servers. Until the prod jar ignores the test server, a local test run
-and prod would both answer every slash command there. So the guild filter has to reach prod
-first, in the lowest-risk phase. Every later phase can then be tested without touching prod.
+**Why test isolation belongs in Phase 0:** a test run needs its own data folder and must never act
+on the prod server, and every later phase is tested that way. Since the first live test, the test
+bot also has its own token (D1), so prod never receives the test server's slash commands.
 
 **Why Phase 2 before 3–6:** `guildId` threads through every feature's public API
 (`LogService.log(guildId, …)`, `achievements.onTrigger(trigger, guildId, userId)`,
@@ -459,7 +459,7 @@ prod screenshots in step 8, deploy, then the prod checks in §7.2.
    `guildOf` handles `GenericGuildEvent`, `GenericMessageEvent` (only when `isFromGuild()`), and
    `GenericInteractionCreateEvent`. `registerGuildCommandsAll` also skips every guild except
    `ALLOWED_GUILD_ID`, and so does the safety-check loop in `Main`, which doesn't go through
-   events. Prod uses `712304553931833385`. Test uses `1079275994990530633`.
+   events. Prod uses `712304553931833385`. Test uses `1428165470766366733`.
    This replaces the per-handler `if (guildId != …) return;` guard originally planned for
    Phase 2, and it survives consolidation: in Phase 2, `ALLOWED_GUILD_ID` just becomes
    `BotConfig.active().guildId`.
@@ -476,19 +476,18 @@ prod screenshots in step 8, deploy, then the prod checks in §7.2.
    eight JSON files.
 
 **Test-server bootstrap, done once during Phase 0:**
-- Write `data-test/guilds/1079275994990530633/config.json` by hand, before the first local run:
+- Write `data-test/guilds/1428165470766366733/config.json` by hand, before the first local run:
   ```json
   {
-    "countingChannelId" : "1428109775358398494",
+    "countingChannelId" : "1461275135024566386",
     "countingDelaySeconds" : 2,
     "enforceDelete" : true,
-    "logThreadId" : "1585603892492898354",
+    "logThreadId" : "1585637402741973072",
     "enableLogs" : true
   }
   ```
-  **Don't use `/setup` in the test server until Phase 0 is on prod.** Prod's current jar receives
-  the same command and would create `data/guilds/1079275994990530633/config.json` on the host. Prod would then
-  count and delete in the test channel too. These IDs become the `BotConfig.TEST` constants in Phase 2.
+  `/setup` is safe in the test server, because those commands go only to the test bot.
+  These IDs become the `BotConfig.TEST` constants in Phase 2.
 - Run the Phase 0 jar locally with `BOT_ENV=test`.
 - Seed `data-test/global/` with copies of **`stats.json` and `achievements.json` only** (D10):
   - **Not** `suggestions.json`. One entry belongs to another real user, and until Phase 1 removes
@@ -496,11 +495,9 @@ prod screenshots in step 8, deploy, then the prod checks in §7.2.
   - **Not** `config.json`. It points disconnect reports at the prod log thread.
   - **Not** `state.json`, `goals.json` or `disconnects.json`. They hold prod message IDs.
 
-**Phase 0 is the one phase that can't get a clean test before prod.** Prod's current jar still
-answers commands in the test server. A local run is still worth doing first: test counting, data
-loading and the shutdown marker, and ignore slash-command results in the test server (two
-processes answer, so one reply succeeds and the other logs an interaction error). Then deploy to
-prod. From here on, every phase gets a clean test.
+**Status 2026-12-24:** run live on the test server with the test bot. Boot, resync, deleting and
+logging wrong counts, the goal message, the disconnect message and the shutdown marker work. Not yet
+seen live: an *accepted* count, which needs a second author (§7.1), and the prod deploy.
 
 ### Phase 1 — Delete dead code and `/suggestion_response`
 
@@ -832,15 +829,17 @@ and record the `sha256` of all eight files.
 
 The test server exists so that no phase from Phase 1 on runs in production first.
 
-### 7.1 How testing works with one token
+### 7.1 How testing works
 
 | Process | Runs on  | `BOT_ENV` | Token             | Data dir     | Sees                |
 |---------|----------|-----------|-------------------|--------------|---------------------|
 | Prod    | host     | unset     | `DISCORD_TOKEN`   | `data/`      | prod server only    |
-| Test    | your PC  | `test`    | same token        | `data-test/` | test server only    |
+| Test    | your PC  | `test`    | test bot's token  | `data-test/` | test server only    |
 
-- Both processes connect as the same bot at the same time, and both receive every event from both
-  servers. The Phase 0 guild filter drops the other server's events before any listener runs.
+- They are two Discord applications (D1). The Phase 0 guild filter still matters: it drops events
+  from any other server the bot happens to be in.
+- **`BOT_ENV` and the token must match.** The token decides which bot logs in; `BOT_ENV` decides
+  which server and data folder it uses.
 - Neither process can touch the other's files: they are on different machines, and the data
   folders have different names anyway.
 - Each process registers slash commands only in its own server, so neither overwrites the other's
@@ -850,17 +849,33 @@ The test server exists so that no phase from Phase 1 on runs in production first
   shows nothing.
 - Test data is separate (D10) and seeded as described in Phase 0.
 
+**Second account: use a webhook (D17).** `CountingListener` doesn't filter out bots or webhooks, and
+each webhook has its own author ID, so it counts as a separate person. In the test server: edit the
+counting channel → Integrations → Webhooks → New Webhook → Copy Webhook URL. Then in PowerShell:
+```powershell
+$hook = "<webhook URL>"
+function Send-Count($n) {
+    Invoke-RestMethod -Method Post -Uri $hook -ContentType "application/json" -Body (@{ content = "$n" } | ConvertTo-Json)
+}
+Send-Count 41
+```
+- Anyone with the URL can post in that channel, so don't commit it.
+- Create it only in the test server. In prod it would be able to count and would get real stats.
+- A webhook can't run slash commands. The one check that needs a real second person is Phase 5's
+  permission check; ask a friend to join the test server for it.
+- If a later phase adds a bot filter to counting, this stops working.
+
 ### 7.2 Per-phase test checklist
 
 Run on the test server with the test profile before the same jar touches prod.
 
-**Every phase (regression sweep, about 5 minutes; you and your alt account):**
+**Every phase (regression sweep, about 5 minutes; you and the §7.1 webhook):**
 1. Boot; confirm no ERROR lines and that the boot resync reports a sensible last number.
-2. Count three valid numbers, alternating accounts → all accepted, number advances.
+2. Count three valid numbers, alternating you and the webhook → all accepted, number advances.
 3. Send a wrong number → deleted, shame incremented, channel streak reset.
 4. Send the next number twice from the same account → second one deleted.
 5. Send a non-number → deleted. Send `!test` from the owner account → ignored, not deleted (D7).
-6. Cooldown: run `/setup setdelay 60`, then count A, B, A, alternating accounts. The second A is
+6. Cooldown: run `/setup setdelay 60`, then count A, B, A (you, webhook, you). The second A is
    deleted, **shame not incremented**. Set the delay back to 2. (Counting twice in a row from one
    account hits the "same user twice" rule from step 4 first, which does add shame.)
 7. `/stats`, `/leaderboard`, `/achievements view` → non-empty and plausible (seeded data).
@@ -870,8 +885,7 @@ Run on the test server with the test profile before the same jar touches prod.
 **Phase-specific additions:**
 - *Phase 0:* corrupt a copy of `stats.json`, then of the test server's `config.json` → confirm the
   bot refuses to overwrite either. Add a junk
-  field to a copy → confirm it loads. Command results in the test server don't count yet (two
-  responders, see Phase 0). After deploying to prod, run the §7.1 sanity check. Press Stop on the
+  field to a copy → confirm it loads. After deploying to prod, run the §7.1 sanity check. Press Stop on the
   panel and check the marker file (§5).
 - *Phase 1:* `/suggestion_response` is gone from the command picker and `/suggest` still works. Diff `/achievements view` output before and after; it must be identical. Confirm
   `negCounts` values in `data-test/global/stats.json` survive a flush.
@@ -885,7 +899,7 @@ Run on the test server with the test profile before the same jar touches prod.
 - *Phase 5:* every command still responds: `/ping /stats /leaderboard /resync /setup status
   /setup setdelay /setup setenforcedelete /setup setenablelogs /goal set|clear|view /suggest
   /achievements view|grant`. `/countdelay` is gone. `/setup setdelay` from
-  your alt account without permissions → denied.
+  a friend's account without permissions → denied.
 - *Phase 6:* disable your PC's network adapter for about 30s → one disconnect message is created,
   then **edited** on the next disconnect, not duplicated. Log lines still reach the log thread and
   the console. With `/setup setenablelogs false`, a disconnect posts nothing; turn it back on.
@@ -971,7 +985,7 @@ This is a **simplification pass**. Explicitly out of scope:
 | Exception                                                          | Reason                   | Phase |
 |--------------------------------------------------------------------|--------------------------|-------|
 | Jackson hardening + no overwrite after a bad load                  | Data safety (§6.1)       | 0     |
-| `BOT_ENV`, `data-test/`, guild filter                              | One-token testing (D1)   | 0     |
+| `BOT_ENV`, `data-test/`, guild filter                              | Test isolation (D1)   | 0     |
 | `RESYNC_HISTORY` 3 → 10                                            | Restart safety (D6)      | 0     |
 | Clean-shutdown marker file                                         | Verify Stop button (D11) | 0     |
 | Remove `/suggestion_response`                                      | D13                      | 1     |
@@ -992,7 +1006,7 @@ This is a **simplification pass**. Explicitly out of scope:
 
 | #   | Question                                   | Decision                                                                                                                                                                           | Applied in    |
 |-----|--------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------|
-| D1  | Separate test bot?                         | No. One application, one token, two servers. Isolation comes from a guild filter plus `data-test/`, and a test process can run alongside prod.                                      | Phase 0, §7   |
+| D1  | Separate test bot?                         | Yes, since 2026-12-24 (was: one shared token). Two applications, two tokens. The guild filter and `data-test/` stay. | Phase 0, §7   |
 | D2  | `/countdelay` vs `/setup setdelay`         | Keep `/setup setdelay` (`MANAGE_SERVER` or `BAN_MEMBERS`). Remove `/countdelay`.                                                                                                   | Phase 5       |
 | D3  | `setcountingchannel` / `setlogthread`      | Remove both. Keep `/setup status`.                                                                                                                                                 | Phase 2       |
 | D4  | Suggestions thread                         | Delete `postToSuggestionsChannel` and `suggestionsThreadId`. All Discord logging, disconnect summaries included, goes to the single log thread. Owner DMs for suggestions stay.     | Phases 2, 6   |
@@ -1006,8 +1020,9 @@ This is a **simplification pass**. Explicitly out of scope:
 | D12 | Other guilds                               | Bot removed from them. Only prod and test remain, so no command cleanup is needed.                                                                                                 | —             |
 | D13 | `/suggestion_response` (2026-12-24)        | Remove it. The bot is small enough for the owner to message people directly. `/suggest` stays. | Phase 1       |
 | D14 | `GoalsService` locking (2026-12-24)        | Fix it. | Phase 5       |
-| D15 | Test server IDs (2026-12-24)               | Guild `1079275994990530633`, counting channel `1428109775358398494`, log thread `1585603892492898354`. | Phases 0, 2   |
+| D15 | Test server IDs (2026-12-24)               | Guild `1428165470766366733`, counting channel `1461275135024566386`, log thread `1585637402741973072`. | Phases 0, 2   |
 | D16 | Weeks with zero disconnects (2026-12-24)   | Still post a message. Weeks start on Monday, LA time. | Phase 7       |
+| D17 | Second test account (2026-12-24)           | The old alt is gone. Use a webhook in the test counting channel (§7.1). | §7            |
 
 ### 10.2 Remaining questions
 

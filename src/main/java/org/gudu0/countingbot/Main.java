@@ -39,15 +39,14 @@ import java.time.Instant;
 
 public class Main {
     private static final long PROD_GUILD_ID = 712304553931833385L;
-    private static final long TEST_GUILD_ID = 1079275994990530633L;
+    private static final long TEST_GUILD_ID = 1428165470766366733L;
 
-    /** The only server this process reacts to. Prod and test runs share one bot token. */
+    /** The only server this process reacts to. Prod and test runs use separate bots. */
     private static final long ALLOWED_GUILD_ID = BotPaths.TEST ? TEST_GUILD_ID : PROD_GUILD_ID;
 
     public static JDA jda;
     public static void main(String[] args) throws Exception {
-        ConsoleLog.info("Main", "Starting Bot (env=" + (BotPaths.TEST ? "test" : "prod")
-                + " data=" + BotPaths.DATA + " guildId=" + ALLOWED_GUILD_ID + ")");
+        ConsoleLog.info("Main", "Starting Bot (env=" + (BotPaths.TEST ? "test" : "prod") + " data=" + BotPaths.DATA + " guildId=" + ALLOWED_GUILD_ID + ")");
         BotPaths.ensureBaseDirs();
 
         // 1) Token (env)
