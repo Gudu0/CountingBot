@@ -600,7 +600,7 @@ Per §3.6:
 
 **Set up the seams Phase 7 needs.** Put all period logic in one method, `periodKey(ZonedDateTime)`
 (today it returns `LocalDate.now(zone).format(DAY_KEY)`). The header text stays inside
-`buildMessage`. Phase 7 should then only need to change those two methods and delete the scheduler.
+`buildMessage`. Phase 7 should then only need to change those two methods.
 
 ### Phase 7 — Weekly disconnect summary (D5)
 
@@ -612,18 +612,16 @@ Per §3.6:
   **Disconnects, week of 14/09/2026:** 7 · last 16/09 04:12 → back 16/09 04:12
   ```
   This is a starting point. The wording lives in one method and is yours to adjust.
-- **The week's message is created lazily**, on the first disconnect of that week rather than at
-  Monday 00:00, so a week with zero disconnects posts nothing. That means the 30-second rollover
-  scheduler (`scheduleAtFixedRate(this::ensureTodayMessageSafe, 30, 30, SECONDS)`) and its
-  shutdown hook can be deleted (R2). Two other calls create the message without a disconnect and
-  must change too: `onReady`, and `recordReconnect` when a disconnect late on Sunday reconnects on
-  Monday.
+- **Every week gets a message, even with zero disconnects** (D16). It is posted at the start of the
+  week showing 0, then edited as disconnects happen. This is how the daily message already works, so
+  the 30-second rollover scheduler and the `onReady` call stay; only the period changes.
+- With zero disconnects the line is just the header and `0`, without the "last … → back …" part.
 
 **Data: no schema change.** The existing `date` field keeps its `yyyy-MM-dd` format but stores
 the **Monday of the current week** instead of today. `messageId`, `disconnects`,
 `lastDisconnectMs` and `lastReconnectMs` keep their meaning. On the first boot after deploy, the
 stored `date` will almost always be a day that isn't this week's Monday. That triggers the normal
-rollover: counters reset, and a new weekly message is created on the next disconnect. The last
+rollover: counters reset, and a new weekly message is posted right away. The last
 daily message stays in the channel as it is. If the stored date does happen to be this week's
 Monday, the bot just keeps editing that message, which is also correct.
 
@@ -700,7 +698,7 @@ Mitigations:
 - **Phase 1:** `/suggestion_response` disappears when commands re-register.
 - **Phase 5:** `/countdelay` disappears when commands re-register. No other command shape changes.
 - **Phase 6:** no visible change at deploy.
-- **Phase 7:** no Discord-side effect at deploy. The next disconnect posts the first weekly message.
+- **Phase 7:** the first weekly message is posted at boot.
 - **No phase needs more than one restart**, and none migrates data while the bot is running.
   **Phase 8** requires the bot to be **stopped**, not just restarted.
 
@@ -887,8 +885,8 @@ Run on the test server with the test profile before the same jar touches prod.
   then **edited** on the next disconnect, not duplicated. Log lines still reach the log thread and
   the console. With `/setup setenablelogs false`, a disconnect posts nothing; turn it back on.
 - *Phase 7:* set `date` in `data-test/global/disconnects.json` to last week's Monday and restart →
-  the next disconnect creates a new one-line weekly message, and a second disconnect edits it.
-  A restart with no disconnect posts nothing.
+  a new one-line weekly message showing 0 is posted at boot, and disconnects edit it. A second
+  restart in the same week posts nothing new.
 
 ### 7.3 Promoting to prod
 
@@ -979,7 +977,7 @@ This is a **simplification pass**. Explicitly out of scope:
 | `GoalsService` locking fix                                         | Correctness (D14)        | 5     |
 | Disconnect summary goes through `Log`, respects `enableLogs`       | D4                       | 6     |
 | `DisconnectListener` locking fix                                   | Correctness (§3.6)       | 6     |
-| Weekly one-line disconnect summary, 30s scheduler removed          | D5                       | 7     |
+| Weekly one-line disconnect summary                                 | D5, D16                  | 7     |
 
 ---
 
@@ -1004,12 +1002,8 @@ This is a **simplification pass**. Explicitly out of scope:
 | D13 | `/suggestion_response` (2026-12-24)        | Remove it. The bot is small enough for the owner to message people directly. `/suggest` stays. | Phase 1       |
 | D14 | `GoalsService` locking (2026-12-24)        | Fix it. | Phase 5       |
 | D15 | Test server IDs (2026-12-24)               | Guild `1079275994990530633`, counting channel `1428109775358398494`, log thread `1585603892492898354`. | Phases 0, 2   |
+| D16 | Weeks with zero disconnects (2026-12-24)   | Still post a message. Weeks start on Monday, LA time. | Phase 7       |
 
-### 10.2 Remaining question
+### 10.2 Remaining questions
 
-Nothing blocks any phase before Phase 7.
-
-- **R2. Weekly summary details** (Phase 7). The plan assumes weeks start on Monday (LA time) and
-  that **a week with no disconnects posts nothing**, which is what lets the 30-second scheduler be
-  deleted. That is the default unless you decide otherwise. If you'd rather see an explicit "0
-  disconnects this week" message, the scheduler stays.
+None.
