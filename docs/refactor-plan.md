@@ -1,7 +1,7 @@
 # Counting Bot — Simplification Refactor Plan
 
-Status: **Phase 0 started.** Step 1 (Jackson hardening) and the version bump are in the working
-tree, uncommitted. Everything else is still to do. The plan was written on 2026-09-15 at commit
+Status: **Phase 0 code is written and passes offline checks. It still needs the live test and the
+prod deploy.** Phases 1–8 are not started. The plan was written on 2026-09-15 at commit
 `6e526fd` and re-checked against the code (`src/main/java/org/gudu0/countingbot/`) and freshly
 pulled `data/` on 2026-12-24.
 
@@ -427,16 +427,22 @@ weekly logic and not the merge.
 
 ### Phase 0 — Safety net + test isolation
 
-All changes are small and go into existing files. No listener changes.
+All changes are small and go into existing files. The only listener change is `RESYNC_HISTORY`.
 
-1. **Jackson hardening. Done in the working tree, uncommitted.** In `JsonStore` and `TypedConfigStore`, add
+**Progress (2026-12-24):** steps 1–7 are done, `data-test/` is set up on the owner's PC, and the
+checksums from step 8 are in `backups/sha256-2026-12-24-phase0.txt`. **Left:** local live test, the
+prod screenshots in step 8, deploy, then the prod checks in §7.2.
+
+1. **Jackson hardening.** In `JsonStore` and `TypedConfigStore`, add
    `om.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)`. **This is the
    single most important line in the plan** (§6.1).
 2. **No overwrite after a bad load.** In `JsonStore.loadOrNew()`, a parse *failure* (as opposed
    to a missing file) must not silently return defaults that later get flushed over the real file.
    `TypedConfigStore.loadOrNew()` needs the same rule: after a failed load, the next `/setup`
-   change would save defaults over the real config and blank the channel IDs.
+   change would save defaults over the real config and blank the channel IDs. As built: the bot keeps
+   running on defaults, logs an ERROR, and never writes that file until it is fixed and restarted.
 3. **Environment selection.** `Main` reads `BOT_ENV` (unset or `prod` → prod, `test` → test).
+   Any other value stops startup, so a typo can't start a prod run.
    `BotPaths.DATA` becomes `Path.of(isTest ? "data-test" : "data")`. The rest of the old
    multi-guild code doesn't need to know about the environment.
 4. **Guild filter, in one place.** `Main` gives `JDABuilder` an event manager that drops
@@ -457,8 +463,8 @@ All changes are small and go into existing files. No listener changes.
    This replaces the per-handler `if (guildId != …) return;` guard originally planned for
    Phase 2, and it survives consolidation: in Phase 2, `ALLOWED_GUILD_ID` just becomes
    `BotConfig.active().guildId`.
-5. **`RESYNC_HISTORY` 3 → 10** (D6). The `/resync` reply builds "last N messages" from the
-   constant. It already says 10, so users see the same text.
+5. **`RESYNC_HISTORY` 3 → 10** (D6). The `/resync` reply has "last 10 messages" written into its
+   text, so it was wrong before and is right now.
 6. **Clean-shutdown marker.** Add one shutdown hook in `Main` that writes a timestamp to
    `data/last-clean-shutdown.txt`. If the file updates after you press the hosting panel's Stop
    button, the JVM got a graceful signal, so the store flush hooks were started as well (§5, D11).
@@ -720,7 +726,7 @@ data/guilds/712304553931833385/{config,state,goals}.json
 
 ### 6.1 The critical finding: Jackson will erase a file on a schema change
 
-This describes the jar on prod now. Fix 1 below is in the working tree; fix 2 is not started.
+This describes the jar on prod until Phase 0 is deployed. Both fixes below are in the Phase 0 code.
 
 `JsonStore` and `TypedConfigStore` both build a bare `new ObjectMapper()`, which has
 `FAIL_ON_UNKNOWN_PROPERTIES` **enabled** by default. Then `JsonStore.loadOrNew()` does:
@@ -740,7 +746,7 @@ The error scrolls past in the console, and the first symptom is an empty leaderb
 **Required before any field is removed (Phase 0):**
 
 1. `om.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)` in both `JsonStore`
-   and `TypedConfigStore`. (Done, uncommitted.)
+   and `TypedConfigStore`.
 2. In both classes, distinguish a missing file (fine, use defaults) from a file that exists but can't be parsed
    (not fine). On a parse failure, either refuse to start, or set a `loadFailed` flag that makes
    `flushNow()` (and `TypedConfigStore.save()`) do nothing, so a bad read can never overwrite a good
@@ -801,8 +807,7 @@ deleted.** `syncStuff/pullServer/run-sync.bat` is the safe direction: prod → l
 overwrites your local copy instead.
 
 `data-test/` sits next to `data/`, not inside it, so neither script ever copies test data to or
-from prod. Add `/data-test/` and `/backups/` to `.gitignore` next to `/data/`. Neither is ignored
-yet, and `backups/` holds real users' IDs and suggestions.
+from prod. `/data-test/` and `/backups/` are both in `.gitignore`, because they hold real users' data.
 
 Rules for the duration of this refactor:
 - Never run `run-push.bat` unless you explicitly mean "overwrite prod data", and only right

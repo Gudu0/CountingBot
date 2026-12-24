@@ -3,6 +3,11 @@ package org.gudu0.countingbot;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
 import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.events.GenericEvent;
+import net.dv8tion.jda.api.events.guild.GenericGuildEvent;
+import net.dv8tion.jda.api.events.interaction.GenericInteractionCreateEvent;
+import net.dv8tion.jda.api.events.message.GenericMessageEvent;
+import net.dv8tion.jda.api.hooks.InterfacedEventManager;
 import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import net.dv8tion.jda.api.interactions.commands.build.SubcommandData;
@@ -30,11 +35,19 @@ import org.jetbrains.annotations.NotNull;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 
 public class Main {
+    private static final long PROD_GUILD_ID = 712304553931833385L;
+    private static final long TEST_GUILD_ID = 1079275994990530633L;
+
+    /** The only server this process reacts to. Prod and test runs share one bot token. */
+    private static final long ALLOWED_GUILD_ID = BotPaths.TEST ? TEST_GUILD_ID : PROD_GUILD_ID;
+
     public static JDA jda;
     public static void main(String[] args) throws Exception {
-        ConsoleLog.info("Main", "Starting Bot");
+        ConsoleLog.info("Main", "Starting Bot (env=" + (BotPaths.TEST ? "test" : "prod")
+                + " data=" + BotPaths.DATA + " guildId=" + ALLOWED_GUILD_ID + ")");
         BotPaths.ensureBaseDirs();
 
         // 1) Token (env)
@@ -72,6 +85,7 @@ public class Main {
         ConsoleLog.info("Main", "Building JDA (MESSAGE_CONTENT enabled)");
         jda = JDABuilder.createDefault(token)
                 .enableIntents(GatewayIntent.MESSAGE_CONTENT)
+                .setEventManager(new SingleGuildEventManager(ALLOWED_GUILD_ID))
                 .addEventListeners(
                         // Commands (now routed per guild where needed)
                         new PingListener(),
@@ -92,6 +106,7 @@ public class Main {
                 .build();
 
         jda.awaitReady();
+        Runtime.getRuntime().addShutdownHook(new Thread(Main::writeShutdownMarker));
 
         ConsoleLog.info("Main", "JDA ready as " + jda.getSelfUser().getName());
 
@@ -103,20 +118,20 @@ public class Main {
         goalsRegistry.attach(jda);
         suggestionsService.attach(jda);
 
-        // 9) Safety checks (PER GUILD; will disable enforceDelete per guild if perms missing)
+        // 9) Safety checks (will disable enforceDelete if perms missing)
         if (ConsoleLog.DEBUG) {
-            ConsoleLog.debug("Main", "Running safety checks (per guild)");
+            ConsoleLog.debug("Main", "Running safety checks");
         }
-        for (Guild g : jda.getGuilds()) {
-            GuildContext ctx = guilds.get(g.getIdLong());
+        Guild guild = jda.getGuildById(ALLOWED_GUILD_ID);
+        if (guild == null) {
+            ConsoleLog.error("Main", "Bot is not in guildId=" + ALLOWED_GUILD_ID + "; nothing to do there.");
+        } else {
+            GuildContext ctx = guilds.get(ALLOWED_GUILD_ID);
             SafetyChecks.runForGuild(jda, ctx);
-        }
 
-        // 10) Register commands (guild-scoped, for every guild)
-        if (ConsoleLog.DEBUG) {
-            ConsoleLog.debug("Main", "Registering guild commands (all guilds)");
+            // 10) Register commands (guild-scoped, only in the allowed guild)
+            registerGuildCommandsOne(guild);
         }
-        registerGuildCommandsAll(jda);
 
         ConsoleLog.info("Main", "Startup complete");
         logs.logGlobal("Bot Startup Completed Successfully.");
@@ -147,12 +162,6 @@ public class Main {
     // Commands registration
     // ----------------------------
 
-    private static void registerGuildCommandsAll(@NotNull JDA jda) {
-        for (Guild g : jda.getGuilds()) {
-            System.out.println(g.getName());
-            registerGuildCommandsOne(g);
-        }
-    }
     private static void registerGuildCommandsOne(@NotNull Guild g) {
         g.updateCommands()
                 .addCommands(
@@ -208,8 +217,47 @@ public class Main {
     }
 
     // ----------------------------
+    // Guild filter
+    // ----------------------------
+
+    /**
+     * Drops events from every guild except one before any listener sees them.
+     * Events without a guild (ready, disconnect, resume, DMs) pass through.
+     */
+    static final class SingleGuildEventManager extends InterfacedEventManager {
+        private final long allowedGuildId;
+
+        SingleGuildEventManager(long allowedGuildId) {
+            this.allowedGuildId = allowedGuildId;
+        }
+
+        @Override
+        public void handle(@NotNull GenericEvent event) {
+            Guild g = guildOf(event);
+            if (g != null && g.getIdLong() != allowedGuildId) return;
+            super.handle(event);
+        }
+
+        private static Guild guildOf(GenericEvent event) {
+            if (event instanceof GenericGuildEvent e) return e.getGuild();
+            if (event instanceof GenericMessageEvent e) return e.isFromGuild() ? e.getGuild() : null;
+            if (event instanceof GenericInteractionCreateEvent e) return e.getGuild();
+            return null;
+        }
+    }
+
+    // ----------------------------
     // Utils
     // ----------------------------
+
+    /** Proves the JVM was stopped with a graceful signal, so the stores' flush hooks were started too. */
+    private static void writeShutdownMarker() {
+        try {
+            Files.writeString(BotPaths.DATA.resolve("last-clean-shutdown.txt"), Instant.now() + System.lineSeparator());
+        } catch (Exception e) {
+            ConsoleLog.error("Main", "Failed to write shutdown marker: " + e.getMessage(), e);
+        }
+    }
 
     private static void registerDebugOkMessage(Guild g){
         if (ConsoleLog.DEBUG) {

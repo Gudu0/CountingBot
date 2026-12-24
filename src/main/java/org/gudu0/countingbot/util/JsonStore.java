@@ -20,6 +20,11 @@ public class JsonStore<T> {
     private final String nameForLogs;
 
     private volatile boolean dirty = false;
+
+    // True if the file exists but could not be read. While set, nothing is ever written,
+    // so a bad read can't replace the real data with defaults.
+    private boolean loadFailed = false;
+
     @SuppressWarnings({"FieldMayBeFinal", "CanBeFinal"})
     private T value;
 
@@ -66,7 +71,7 @@ public class JsonStore<T> {
 
     public void flushNow() throws IOException {
         synchronized (lock) {
-            if (!dirty) return;
+            if (!dirty || loadFailed) return;
 
             if (ConsoleLog.DEBUG) {
                 ConsoleLog.debug("JsonStore", "Flushing " + nameForLogs + " -> " + path);
@@ -89,12 +94,16 @@ public class JsonStore<T> {
     private T loadOrNew() {
         try {
             if (Files.exists(path)) {
-                return om.readValue(path.toFile(), type);
+                T loaded = om.readValue(path.toFile(), type);
+                if (loaded == null) throw new IOException("file contains no data");
+                return loaded;
             } else {
                 ConsoleLog.warn("JsonStore", nameForLogs + " missing, creating default at " + path);
             }
         } catch (Exception e) {
-            ConsoleLog.error("JsonStore", "Failed to load " + nameForLogs + ", starting fresh: " + e.getMessage(), e);
+            loadFailed = true;
+            ConsoleLog.error("JsonStore", "Failed to load " + nameForLogs + ". Running on defaults, and changes to it"
+                    + " will NOT be saved. Fix or restore " + path + " and restart. Cause: " + e.getMessage(), e);
         }
         return defaultSupplier.get();
     }
