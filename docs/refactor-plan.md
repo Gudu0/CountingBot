@@ -1,6 +1,6 @@
 # Counting Bot — Simplification Refactor Plan
 
-Status: **Phases 0–4 are live on prod. Phase 5 is written but not yet tested live. Phases 6–8 are not started.** The plan was written on 2026-09-15 at commit
+Status: **Phases 0–4 are live on prod. Phase 5 is tested live on the test server. Phases 6–8 are not started.** The plan was written on 2026-09-15 at commit
 `6e526fd` and re-checked against the code (`src/main/java/org/gudu0/countingbot/`) and freshly
 pulled `data/` on 2026-12-24.
 
@@ -628,8 +628,8 @@ message" answer causes a repost; other failures are retried. A thrown permission
 
 The first live test passed except for one older bug: with `enforceDelete` on, the bot treated its own new
 goal message as a wrong count, deleted it, and posted another. The bot now ignores its own messages
-(other bots and webhooks can still count) and quietly deletes its own "pinned a message" notice. That fix
-still needs a live test. The `/setup setdelay` permission check was only tested offline.
+(other bots and webhooks can still count) and quietly deletes its own "pinned a message" notice. The owner
+confirmed that fix live in 15.1. The `/setup setdelay` permission check was only tested offline.
 
 ### Phase 6 — Logging + disconnects (restructure only)
 
