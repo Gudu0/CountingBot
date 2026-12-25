@@ -5,7 +5,7 @@ plugins {
 }
 
 group = 'org.gudu0'
-version = '15.0-PHASE5-GOALS-STATS-COMMANDS'
+version = '15.1-PHASE5-GOALS-STATS-COMMANDS'
 
 repositories {
     mavenCentral()

@@ -624,7 +624,12 @@ and the 1,500-event counting replay, saved files included. The only differences:
 D14 also fixed two ways a second goal message could be posted: several updates at once after the
 message was deleted, and any failed fetch being treated as "deleted". Now only Discord's "unknown
 message" answer causes a repost; other failures are retried. A thrown permission error no longer stops the
-15-second updates. Not yet run on Discord.
+15-second updates.
+
+The first live test passed except for one older bug: with `enforceDelete` on, the bot treated its own new
+goal message as a wrong count, deleted it, and posted another. The bot now ignores its own messages
+(other bots and webhooks can still count) and quietly deletes its own "pinned a message" notice. That fix
+still needs a live test. The `/setup setdelay` permission check was only tested offline.
 
 ### Phase 6 — Logging + disconnects (restructure only)
 

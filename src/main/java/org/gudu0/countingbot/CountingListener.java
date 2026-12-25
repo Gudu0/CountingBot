@@ -2,6 +2,7 @@ package org.gudu0.countingbot;
 
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Message;
+import net.dv8tion.jda.api.entities.MessageType;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.message.MessageDeleteEvent;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
@@ -57,6 +58,12 @@ public class CountingListener extends ListenerAdapter {
         if (event.getChannel().getIdLong() != cfg.countingChannelId) return;
 
         Message msg = event.getMessage();
+
+        // This bot's own messages (the goal message) are not counts. Other bots and webhooks may count.
+        if (msg.getAuthor().getIdLong() == event.getJDA().getSelfUser().getIdLong()) {
+            tidyPinNotice(msg);
+            return;
+        }
 
         //Gudu Check
         if (msg.getAuthor().getIdLong() == BotConfig.OWNER_ID) {
@@ -242,6 +249,12 @@ public class CountingListener extends ListenerAdapter {
         logs.log("Deleted invalid count by " + msg.getAuthor().getName() + ": " + parseDeleteMessage(msg.getContentRaw()));
     }
 
+
+    /** Discord posts "pinned a message" as this bot when it pins the goal message. Not a wrong count, just clutter. */
+    private void tidyPinNotice(Message msg) {
+        if (msg.getType() != MessageType.CHANNEL_PINNED_ADD || !cfg.settings.enforceDelete) return;
+        msg.delete().queue(ok -> {}, err -> ConsoleLog.warn("Counting", "Couldn't delete pin notice: " + err.getMessage()));
+    }
 
     private String parseDeleteMessage(String msg) {
         if (msg == null) return "";
