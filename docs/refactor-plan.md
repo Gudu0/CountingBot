@@ -1,6 +1,6 @@
 # Counting Bot — Simplification Refactor Plan
 
-Status: **Phases 0–3 are live on prod. Phase 4 is tested live on the test server. Phases 5–8 are not started.** The plan was written on 2026-09-15 at commit
+Status: **Phases 0–4 are live on prod. Phase 5 is written but not yet tested live. Phases 6–8 are not started.** The plan was written on 2026-09-15 at commit
 `6e526fd` and re-checked against the code (`src/main/java/org/gudu0/countingbot/`) and freshly
 pulled `data/` on 2026-12-24.
 
@@ -612,6 +612,19 @@ Per §3.4 and §3.5:
 - **Fix `GoalsService` locking** (D14): take the store's lock wherever `setGoal`, `clearGoal`,
   `createMessage` and `renderTo` read or change goal state. Don't hold it across Discord calls;
   their callbacks run later on another thread and must take it themselves.
+- Two parts of the target layout (§2.2) had no phase, so they were done here: merging the counting files
+  into `CountingListener`, and moving the command list into `SlashCommands`.
+
+**Status 2026-12-25:** code done, 29 → 18 files. `stats.json` and `state.json` are each used by several
+classes, so `Main` creates those two `JsonStore`s and passes them in. `GoalsService` owns `goals.json`.
+On copies of the prod data, the Phase 4 and Phase 5 jars gave identical results for 316 command calls
+and the 1,500-event counting replay, saved files included. The only differences: `/countdelay` is gone, and
+`/setup` without permission now uses the same "You don't have permission to use this." as other commands.
+
+D14 also fixed two ways a second goal message could be posted: several updates at once after the
+message was deleted, and any failed fetch being treated as "deleted". Now only Discord's "unknown
+message" answer causes a repost; other failures are retried. A thrown permission error no longer stops the
+15-second updates. Not yet run on Discord.
 
 ### Phase 6 — Logging + disconnects (restructure only)
 

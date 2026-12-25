@@ -1,9 +1,6 @@
 package org.gudu0.countingbot;
 
-import org.gudu0.countingbot.counting.StateStore;
 import org.gudu0.countingbot.logging.LogService;
-import org.gudu0.countingbot.stats.StatsStore;
-import org.gudu0.countingbot.stats.UserStats;
 import org.gudu0.countingbot.util.ConsoleLog;
 import org.gudu0.countingbot.util.JsonStore;
 
@@ -158,14 +155,14 @@ public class Achievements {
     // ----------------------------
 
     private final JsonStore<State> store;
-    private final StateStore stateStore;
-    private final StatsStore statsStore;
+    private final JsonStore<CountingListener.State> counting;
+    private final JsonStore<StatsListener.State> stats;
     private final LogService logs;
 
-    public Achievements(Path path, StateStore stateStore, StatsStore statsStore, LogService logs) {
+    public Achievements(Path path, JsonStore<CountingListener.State> counting, JsonStore<StatsListener.State> stats, LogService logs) {
         this.store = new JsonStore<>(path, State.class, State::new, "achievements.json");
-        this.stateStore = stateStore;
-        this.statsStore = statsStore;
+        this.counting = counting;
+        this.stats = stats;
         this.logs = logs;
         store.startAutoFlush(10);
     }
@@ -186,12 +183,12 @@ public class Achievements {
 
         // Copy the numbers under their own locks (short + safe)
         long lastNumber;
-        synchronized (stateStore.lock) {
-            lastNumber = stateStore.state().lastNumber;
+        synchronized (counting.lock) {
+            lastNumber = counting.get().lastNumber;
         }
         Context ctx;
-        synchronized (statsStore.lock) {
-            UserStats u = statsStore.data().getOrCreate(userId);
+        synchronized (stats.lock) {
+            StatsListener.UserStats u = stats.get().getOrCreate(userId);
             ctx = new Context(lastNumber, u.bestStreak, u.posCounts);
         }
 

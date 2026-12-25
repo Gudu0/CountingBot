@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Objects;
 
 /** /suggest: saves the suggestion to suggestions.json and DMs it to the owner. */
-public class SuggestionsListener extends ListenerAdapter {
+public class SuggestionsListener extends ListenerAdapter implements CommandGuards {
 
     private final JsonStore<State> store;
 
@@ -30,14 +30,7 @@ public class SuggestionsListener extends ListenerAdapter {
     @Override
     public void onSlashCommandInteraction(@NotNull SlashCommandInteractionEvent event) {
         if (!event.getName().equals("suggest")) return;
-        if (ConsoleLog.DEBUG) {
-            ConsoleLog.debug("Command - " + this.getClass().getSimpleName(),
-                    "/" + event.getName()
-                            + " by userId=" + event.getUser().getId()
-                            + " name=" + event.getUser().getName()
-                            + " guildId=" + (event.getGuild() != null ? event.getGuild().getId() : "DM")
-                            + " channelId=" + event.getChannel().getId());
-        }
+        logCommand(event);
 
         String text = Objects.requireNonNull(event.getOption("text")).getAsString().trim();
         if (text.isEmpty()) {

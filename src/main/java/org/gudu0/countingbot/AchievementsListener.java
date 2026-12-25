@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Objects;
 
 /** /achievements view. */
-public class AchievementsListener extends ListenerAdapter {
+public class AchievementsListener extends ListenerAdapter implements CommandGuards {
     private final Achievements achievements;
 
     public AchievementsListener(Achievements achievements) {
@@ -22,15 +22,7 @@ public class AchievementsListener extends ListenerAdapter {
         if (!event.getName().equals("achievements")) return;
         ConsoleLog.info("Command", "Achievements Command Used");
 
-        if (ConsoleLog.DEBUG) {
-            ConsoleLog.debug("Command - " + this.getClass().getSimpleName(),
-                    "/" + event.getName()
-                            + (event.getSubcommandName() != null ? " " + event.getSubcommandName() : "")
-                            + " by userId=" + event.getUser().getId()
-                            + " name=" + event.getUser().getName()
-                            + " guildId=" + (event.getGuild() != null ? event.getGuild().getId() : "DM")
-                            + " channelId=" + event.getChannel().getId());
-        }
+        logCommand(event);
 
         String sub = event.getSubcommandName();
         if (sub == null) {

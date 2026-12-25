@@ -8,20 +8,12 @@ import net.dv8tion.jda.api.events.guild.GenericGuildEvent;
 import net.dv8tion.jda.api.events.interaction.GenericInteractionCreateEvent;
 import net.dv8tion.jda.api.events.message.GenericMessageEvent;
 import net.dv8tion.jda.api.hooks.InterfacedEventManager;
-import net.dv8tion.jda.api.interactions.commands.OptionType;
-import net.dv8tion.jda.api.interactions.commands.build.Commands;
-import net.dv8tion.jda.api.interactions.commands.build.SubcommandData;
 import net.dv8tion.jda.api.requests.GatewayIntent;
-import org.gudu0.countingbot.commands.*;
-import org.gudu0.countingbot.counting.CountingListener;
-import org.gudu0.countingbot.counting.StateStore;
 import org.gudu0.countingbot.disconnects.DisconnectDailyReporter;
 import org.gudu0.countingbot.disconnects.DisconnectStore;
-import org.gudu0.countingbot.goals.GoalsService;
-import org.gudu0.countingbot.goals.GoalsStore;
 import org.gudu0.countingbot.logging.LogService;
-import org.gudu0.countingbot.stats.StatsStore;
 import org.gudu0.countingbot.util.ConsoleLog;
+import org.gudu0.countingbot.util.JsonStore;
 import org.jetbrains.annotations.NotNull;
 
 import java.nio.file.Files;
@@ -40,21 +32,21 @@ public class Main {
         // 2) Settings (delay, enforceDelete, enableLogs)
         cfg.load();
 
-        // 3) Stores
-        StatsStore statsStore = new StatsStore(cfg.globalFile("stats.json"));
-        statsStore.startAutoFlush(10);
+        // 3) Files used by more than one class
+        JsonStore<StatsListener.State> stats = new JsonStore<>(cfg.globalFile("stats.json"),
+                StatsListener.State.class, StatsListener.State::new, "stats.json");
+        stats.startAutoFlush(10);
         DisconnectStore disconnectStore = new DisconnectStore(cfg.globalFile("disconnects.json"));
         disconnectStore.startAutoFlush(30);
-        StateStore stateStore = new StateStore(cfg.guildFile("state.json"));
-        stateStore.startAutoFlush(5);
-        GoalsStore goalsStore = new GoalsStore(cfg.guildFile("goals.json"));
-        goalsStore.startAutoFlush(10);
+        JsonStore<CountingListener.State> counting = new JsonStore<>(cfg.guildFile("state.json"),
+                CountingListener.State.class, CountingListener.State::new, "state.json");
+        counting.startAutoFlush(5);
 
         // 4) Services
         LogService logs = new LogService(cfg);
-        GoalsService goals = new GoalsService(cfg, goalsStore, stateStore);
-        Achievements achievements = new Achievements(cfg.globalFile("achievements.json"), stateStore, statsStore, logs);
-        CountingListener countingListener = new CountingListener(cfg, stateStore, goalsStore, statsStore, logs, goals, achievements);
+        GoalsService goals = new GoalsService(cfg, cfg.guildFile("goals.json"), counting);
+        Achievements achievements = new Achievements(cfg.globalFile("achievements.json"), counting, stats, logs);
+        CountingListener countingListener = new CountingListener(cfg, counting, stats, logs, goals, achievements);
         DisconnectDailyReporter disconnectReporter = new DisconnectDailyReporter(cfg, disconnectStore);
 
         // 5) Build JDA
@@ -64,15 +56,11 @@ public class Main {
                 .setEventManager(new SingleGuildEventManager(cfg.guildId))
                 .addEventListeners(
                         // Commands
-                        new PingListener(),
-                        new StatsListener(statsStore),
-                        new LeaderboardListener(statsStore, stateStore),
-                        new CountDelayListener(cfg),
-                        new ResyncListener(countingListener),
+                        new StatsListener(stats, counting),
                         new GoalCommandListener(cfg, goals),
                         new SuggestionsListener(cfg.globalFile("suggestions.json")),
                         new AchievementsListener(achievements),
-                        new SetupListener(cfg),
+                        new AdminListener(cfg, countingListener),
                         // Core listeners
                         countingListener,
                         disconnectReporter
@@ -102,57 +90,11 @@ public class Main {
             cfg.check(jda);
 
             // 8) Register commands (only in this server)
-            registerCommands(guild);
+            SlashCommands.register(guild);
         }
 
         ConsoleLog.info("Main", "Startup complete");
         logs.logGlobal("Bot Startup Completed Successfully.");
-    }
-
-    // ----------------------------
-    // Commands registration
-    // ----------------------------
-
-    private static void registerCommands(@NotNull Guild g) {
-        g.updateCommands()
-                .addCommands(
-                        Commands.slash("ping", "Replies with pong"),
-                        Commands.slash("stats", "Show counting stats (fame/shame)")
-                                .addOption(OptionType.USER, "user", "User to view (defaults to you)", false),
-                        Commands.slash("leaderboard", "Top fame/shame + (this guild) global streak"),
-                        Commands.slash("countdelay", "Set counting cooldown delay (seconds)")
-                                .addOption(OptionType.INTEGER, "seconds", "Cooldown between VALID counts", true),
-                        Commands.slash("resync", "Sync count to the counting channel history (this guild)"),
-                        Commands.slash("goal", "Manage the counting goal (this guild)")
-                                .addSubcommands(
-                                        new SubcommandData("set", "Set a new goal")
-                                                .addOption(OptionType.INTEGER, "target", "Goal target number (e.g. 2000)", true)
-                                                .addOption(OptionType.STRING, "deadline", "Optional: none | in 7d | 2026-01-14", false),
-                                        new SubcommandData("clear", "Clear the current goal"),
-                                        new SubcommandData("view", "View the current goal")
-                                ),
-                        Commands.slash("suggest", "Submit a suggestion for the bot!")
-                                .addOption(OptionType.STRING, "text", "Your suggestion", true),
-                        Commands.slash("achievements", "View achievements")
-                                .addSubcommands(
-                                        new SubcommandData("view", "View achievements")
-                                                .addOption(OptionType.USER, "user", "User to view (defaults to you)", false)
-                                ),
-                        Commands.slash("setup", "Configure this bot for this server (admin only)")
-                                .addSubcommands(
-                                        new SubcommandData("status", "Show current config for this server"),
-                                        new SubcommandData("setdelay", "Set the cooldown delay (seconds) between VALID counts")
-                                                .addOption(OptionType.INTEGER, "seconds", "Cooldown seconds (>= 0)", true),
-                                        new SubcommandData("setenforcedelete", "Enable/disable deleting invalid counts")
-                                                .addOption(OptionType.BOOLEAN, "enabled", "true=delete invalid counts", true),
-                                        new SubcommandData("setenablelogs", "Enable/disable per-guild logging")
-                                                .addOption(OptionType.BOOLEAN, "enabled", "true=send logs to log thread", true)
-                                )
-                )
-                .queue(
-                        ok -> registerDebugOkMessage(g),
-                        err -> ConsoleLog.error("Main", "Failed registering commands in guildId=" + g.getId() + ": " + err.getMessage(), err)
-                );
     }
 
     // ----------------------------
@@ -195,12 +137,6 @@ public class Main {
             Files.writeString(cfg.dataDir.resolve("last-clean-shutdown.txt"), Instant.now() + System.lineSeparator());
         } catch (Exception e) {
             ConsoleLog.error("Main", "Failed to write shutdown marker: " + e.getMessage(), e);
-        }
-    }
-
-    private static void registerDebugOkMessage(Guild g){
-        if (ConsoleLog.DEBUG) {
-            ConsoleLog.debug("Main", "Guild commands updated: " + g.getName() + " (" + g.getId() + ")");
         }
     }
 

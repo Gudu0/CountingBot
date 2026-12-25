@@ -1,11 +1,9 @@
-package org.gudu0.countingbot.commands;
+package org.gudu0.countingbot;
 
 import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
-import org.gudu0.countingbot.BotConfig;
-import org.gudu0.countingbot.goals.GoalsService;
 import org.gudu0.countingbot.util.ConsoleLog;
 
 import java.time.LocalDate;
@@ -31,15 +29,7 @@ public class GoalCommandListener extends ListenerAdapter implements CommandGuard
     public void onSlashCommandInteraction(SlashCommandInteractionEvent event) {
         if (!"goal".equals(event.getName())) return;
 
-        if (ConsoleLog.DEBUG) {
-            ConsoleLog.debug("Command - " + getClass().getSimpleName(),
-                    "/" + event.getName()
-                            + (event.getSubcommandName() != null ? " " + event.getSubcommandName() : "")
-                            + " by userId=" + event.getUser().getId()
-                            + " name=" + event.getUser().getName()
-                            + " guildId=" + (event.getGuild() != null ? event.getGuild().getId() : "DM")
-                            + " channelId=" + event.getChannel().getId());
-        }
+        logCommand(event);
 
         if (requireGuild(event) == null) return;
 

@@ -1,48 +1,67 @@
-package org.gudu0.countingbot.commands;
+package org.gudu0.countingbot;
 
 import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
-import org.gudu0.countingbot.BotConfig;
 import org.gudu0.countingbot.util.ConsoleLog;
 
 import java.util.Objects;
 
-/**
- * /setup ...
- * <p>
- * Changes the settings in config.json. They take effect without a restart.
- */
-public class SetupListener extends ListenerAdapter {
+/** /ping, /resync and /setup. */
+public class AdminListener extends ListenerAdapter implements CommandGuards {
 
     private final BotConfig cfg;
+    private final CountingListener counting;
 
-    public SetupListener(BotConfig cfg) {
+    public AdminListener(BotConfig cfg, CountingListener counting) {
         this.cfg = cfg;
+        this.counting = counting;
     }
 
     @Override
     public void onSlashCommandInteraction(SlashCommandInteractionEvent event) {
-        if (!event.getName().equals("setup")) return;
-
-        logCommand(event);
-
-        if (event.getGuild() == null) {
-            event.reply("This command can only be used in a server.")
-                    .setEphemeral(true).queue();
-            return;
+        switch (event.getName()) {
+            case "ping" -> handlePing(event);
+            case "resync" -> handleResync(event);
+            case "setup" -> handleSetup(event);
+            default -> {} // another listener's command
         }
+    }
 
-        // Admin gate: keep it strict.
-        boolean isAdmin =
-                event.getMember() != null &&
-                        (event.getMember().hasPermission(Permission.MANAGE_SERVER)
-                                || event.getMember().hasPermission(Permission.BAN_MEMBERS));
+    private void handlePing(SlashCommandInteractionEvent event) {
+        ConsoleLog.info("Command", "Ping Command Used");
+        logCommand(event);
+        event.reply("Pong!").setEphemeral(true).queue();
+    }
 
-        if (!isAdmin) {
-            event.reply("You don't have permission to use /setup.")
-                    .setEphemeral(true).queue();
+    private void handleResync(SlashCommandInteractionEvent event) {
+        logCommand(event);
+        if (requireGuild(event) == null) return;
+        if (!requireMemberPerms(event, Permission.BAN_MEMBERS)) return;
+
+        event.reply("Resyncing...").setEphemeral(true).queue();
+
+        counting.resyncNow(event.getJDA(), r -> {
+            if (!r.found()) {
+                event.getHook().editOriginal("Resync complete: no valid count found in last 10 messages.").queue();
+            } else {
+                event.getHook().editOriginal(
+                        "Resync complete: last valid = **" + r.number() + "** (user <@" + r.userId() + ">)."
+                ).queue();
+            }
+        });
+    }
+
+    // ----------------------------
+    // /setup: changes the settings in config.json. They take effect without a restart.
+    // ----------------------------
+
+    private void handleSetup(SlashCommandInteractionEvent event) {
+        ConsoleLog.info("Command", "Setup Command Used");
+        logCommand(event);
+        if (requireGuild(event) == null) return;
+        if (!requireAdmin(event)) {
             ConsoleLog.warn("Setup", "Denied (missing perms) userId=" + event.getUser().getId());
             return;
         }
@@ -121,18 +140,5 @@ public class SetupListener extends ListenerAdapter {
                 + "- logChannel/thread: <#" + cfg.logThreadId + ">\n"
                 + "\n"
                 + "_Tip: run `/setup setenforcedelete true` to delete invalid counts._";
-    }
-
-    private static void logCommand(SlashCommandInteractionEvent event) {
-        ConsoleLog.info("Command", "Setup Command Used");
-        if (ConsoleLog.DEBUG) {
-            ConsoleLog.debug("Command - SetupListener",
-                    "/setup"
-                            + (event.getSubcommandName() != null ? " " + event.getSubcommandName() : "")
-                            + " by userId=" + event.getUser().getId()
-                            + " name=" + event.getUser().getName()
-                            + " guildId=" + (event.getGuild() != null ? event.getGuild().getId() : "DM")
-                            + " channelId=" + event.getChannel().getId());
-        }
     }
 }

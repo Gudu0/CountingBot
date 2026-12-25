@@ -1,4 +1,4 @@
-package org.gudu0.countingbot.counting;
+package org.gudu0.countingbot;
 
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Message;
@@ -7,16 +7,13 @@ import net.dv8tion.jda.api.events.message.MessageDeleteEvent;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.events.session.ReadyEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
-import org.gudu0.countingbot.BotConfig;
-import org.gudu0.countingbot.Achievements;
-import org.gudu0.countingbot.goals.GoalsService;
-import org.gudu0.countingbot.goals.GoalsStore;
 import org.gudu0.countingbot.logging.LogService;
-import org.gudu0.countingbot.stats.StatsStore;
-import org.gudu0.countingbot.stats.UserStats;
 import org.gudu0.countingbot.util.ConsoleLog;
+import org.gudu0.countingbot.util.JsonStore;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.function.Consumer;
 
 public class CountingListener extends ListenerAdapter {
@@ -24,17 +21,15 @@ public class CountingListener extends ListenerAdapter {
     private static final int RESYNC_HISTORY = 10;
 
     private final BotConfig cfg;
-    private final StateStore stateStore;
-    private final GoalsStore goalsStore;
-    private final StatsStore stats;
+    private final JsonStore<State> stateStore;
+    private final JsonStore<StatsListener.State> stats;
     private final LogService logs;
     private final GoalsService goals;
     private final Achievements achievements;
 
-    public CountingListener(BotConfig cfg, StateStore stateStore, GoalsStore goalsStore, StatsStore stats, LogService logs, GoalsService goals, Achievements achievements) {
+    public CountingListener(BotConfig cfg, JsonStore<State> stateStore, JsonStore<StatsListener.State> stats, LogService logs, GoalsService goals, Achievements achievements) {
         this.cfg = cfg;
         this.stateStore = stateStore;
-        this.goalsStore = goalsStore;
         this.stats = stats;
         this.logs = logs;
         this.goals = goals;
@@ -72,7 +67,7 @@ public class CountingListener extends ListenerAdapter {
             }
         }
 
-        CountVerifier.Parsed parsed = CountVerifier.parseStrictCount(msg);
+        Parsed parsed = parseStrictCount(msg);
 
 
 
@@ -91,7 +86,7 @@ public class CountingListener extends ListenerAdapter {
         Long lastTime;
 
         synchronized (stateStore.lock) {
-            CountingState st = stateStore.state();
+            State st = stateStore.get();
             lastNumber = st.lastNumber;
             lastUserId = st.lastUserId;
             expected = st.lastNumber + 1;
@@ -151,7 +146,7 @@ public class CountingListener extends ListenerAdapter {
 
         boolean shouldResync;
         synchronized (stateStore.lock) {
-            long lastMsgId = stateStore.state().lastMessageId;
+            long lastMsgId = stateStore.get().lastMessageId;
             shouldResync = (lastMsgId == 0 || deletedId == lastMsgId);
         }
 
@@ -161,7 +156,7 @@ public class CountingListener extends ListenerAdapter {
         logs.log("Last accepted count was deleted; global streak reset and resync triggered.");
 
         synchronized (stateStore.lock) {
-            stateStore.state().globalStreakCurrent = 0;
+            stateStore.get().globalStreakCurrent = 0;
             stateStore.markDirty();
         }
 
@@ -182,12 +177,12 @@ public class CountingListener extends ListenerAdapter {
     // Core actions
     // ----------------------------
 
-    private void accept(CountVerifier.Parsed parsed, Message msg, String reason) {
+    private void accept(Parsed parsed, Message msg, String reason) {
         long now = System.currentTimeMillis();
 
         // Update counting state (guild-local)
         synchronized (stateStore.lock) {
-            CountingState st = stateStore.state();
+            State st = stateStore.get();
             st.lastNumber = parsed.number();
             st.lastUserId = parsed.authorId();
             st.lastMessageId = msg.getIdLong();
@@ -201,7 +196,7 @@ public class CountingListener extends ListenerAdapter {
 
         // Update global stats (bot-wide)
         synchronized (stats.lock) {
-            UserStats us = stats.data().getOrCreate(parsed.authorId());
+            StatsListener.UserStats us = stats.get().getOrCreate(parsed.authorId());
             us.onCorrect(now);
             us.posCounts++;
             stats.markDirty();
@@ -209,11 +204,8 @@ public class CountingListener extends ListenerAdapter {
 
         achievements.onTrigger(Achievements.Trigger.VALID_COUNT, parsed.authorId());
 
-        // Goal winner check (guild-local goal)
-        synchronized (goalsStore.lock) {
-            if (goalsStore.state().active && parsed.number() == goalsStore.state().target) {
-                achievements.unlockById(parsed.authorId(), "goal_winner");
-            }
+        if (goals.isGoalNumber(parsed.number())) {
+            achievements.unlockById(parsed.authorId(), "goal_winner");
         }
 
         goals.markDirty();
@@ -224,12 +216,12 @@ public class CountingListener extends ListenerAdapter {
         long now = System.currentTimeMillis();
 
         synchronized (stats.lock) {
-            stats.data().getOrCreate(msg.getAuthor().getIdLong()).onIncorrect(now);
+            stats.get().getOrCreate(msg.getAuthor().getIdLong()).onIncorrect(now);
             stats.markDirty();
         }
 
         synchronized (stateStore.lock) {
-            stateStore.state().globalStreakCurrent = 0;
+            stateStore.get().globalStreakCurrent = 0;
             stateStore.markDirty();
         }
 
@@ -282,11 +274,11 @@ public class CountingListener extends ListenerAdapter {
         }
 
         ch.getHistory().retrievePast(RESYNC_HISTORY).queue(history -> {
-            CountVerifier.Parsed found = null;
+            Parsed found = null;
             Message foundMsg = null;
 
             for (Message m : history) {
-                CountVerifier.Parsed p = CountVerifier.parseStrictCount(m);
+                Parsed p = parseStrictCount(m);
                 if (p != null) {
                     found = p;
                     foundMsg = m;
@@ -299,9 +291,9 @@ public class CountingListener extends ListenerAdapter {
 
             if (found == null) {
                 synchronized (stateStore.lock) {
-                    stateStore.state().lastNumber = -1;
-                    stateStore.state().lastUserId = 0;
-                    stateStore.state().lastMessageId = 0;
+                    stateStore.get().lastNumber = -1;
+                    stateStore.get().lastUserId = 0;
+                    stateStore.get().lastMessageId = 0;
                     stateStore.markDirty();
                 }
                 ConsoleLog.warn("Resync", "No valid count found in recent history");
@@ -310,9 +302,9 @@ public class CountingListener extends ListenerAdapter {
             }
 
             synchronized (stateStore.lock) {
-                stateStore.state().lastNumber = found.number();
-                stateStore.state().lastUserId = found.authorId();
-                stateStore.state().lastMessageId = foundMsg.getIdLong();
+                stateStore.get().lastNumber = found.number();
+                stateStore.get().lastUserId = found.authorId();
+                stateStore.get().lastMessageId = foundMsg.getIdLong();
                 stateStore.markDirty();
             }
 
@@ -326,4 +318,70 @@ public class CountingListener extends ListenerAdapter {
     }
 
     public record ResyncResult(boolean found, long number, long userId, long messageId) {}
+
+    // ----------------------------
+    // Number parsing
+    // ----------------------------
+
+    /**
+     * Strict integer parse (matches your rules):
+     * - entire content must be digits ONLY, with optional comma thousands-separators in valid positions
+     * - no negatives
+     * - no leading zeros unless "0"
+     */
+    private static Parsed parseStrictCount(Message msg) {
+        String s = msg.getContentRaw(); // DO NOT trim; whitespace is invalid
+        if (s == null || s.isEmpty()) return null;
+
+        int charsSinceComma = 0;
+        boolean sawComma = false;
+        for (int i = s.length() - 1; i >= 0; i--) {
+            char currentCharacter = s.charAt(i);
+            if (currentCharacter >= '0' && currentCharacter <= '9') {
+                charsSinceComma++;
+            } else if (currentCharacter == ',') {
+                sawComma = true;
+                if (charsSinceComma == 3) {
+                    charsSinceComma = 0;
+                } else {
+                    return null;
+                }
+            } else {
+                return null; //anything not a number or comma is invalid.
+            }
+        }
+        // Leftmost group: 1-3 digits if commas were used, any length (>=1) if not.
+        if (charsSinceComma < 1 || (sawComma && charsSinceComma > 3)) {
+            return null;
+        }
+        if (s.charAt(0) == '0' && s.length() > 1) {
+            return null; // no leading zeros unless the whole content is "0"
+        }
+
+        try {
+            long n = Long.parseLong(s.replace(",", ""));
+            return new Parsed(n, msg.getAuthor().getIdLong());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private record Parsed(long number, long authorId) {}
+
+    // ----------------------------
+    // state.json. Do not rename fields.
+    // ----------------------------
+
+    public static final class State {
+        public long lastNumber = -1;
+        public long lastUserId = 0;
+        public long lastMessageId = 0;
+        /** Correct counts in a row by everyone in the channel. */
+        public long globalStreakCurrent = 0;
+        public long globalStreakBest = 0;
+
+        /** userId -> last time (millis) they made a VALID count */
+        @SuppressWarnings("CanBeFinal")
+        public Map<Long, Long> userLastValidCountAt = new HashMap<>();
+    }
 }

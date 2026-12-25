@@ -1,15 +1,28 @@
-package org.gudu0.countingbot.commands;
+package org.gudu0.countingbot;
 
 import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.channel.middleman.GuildChannel;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
+import org.gudu0.countingbot.util.ConsoleLog;
 
 import java.util.EnumSet;
 import java.util.stream.Collectors;
 
+/** Checks shared by the slash commands. Each one replies to the user if it fails. */
 public interface CommandGuards {
+
+    default void logCommand(SlashCommandInteractionEvent event) {
+        if (!ConsoleLog.DEBUG) return;
+        ConsoleLog.debug("Command - " + getClass().getSimpleName(),
+                "/" + event.getName()
+                        + (event.getSubcommandName() != null ? " " + event.getSubcommandName() : "")
+                        + " by userId=" + event.getUser().getId()
+                        + " name=" + event.getUser().getName()
+                        + " guildId=" + (event.getGuild() != null ? event.getGuild().getId() : "DM")
+                        + " channelId=" + event.getChannel().getId());
+    }
 
     // --- Guild / member guards ---
 
@@ -33,7 +46,7 @@ public interface CommandGuards {
         return true;
     }
 
-    // Convenience: “admin” like you already do in /setup
+    /** Who may use /setup. */
     default boolean requireAdmin(SlashCommandInteractionEvent event) {
         return requireMemberAnyPerm(event, Permission.MANAGE_SERVER, Permission.BAN_MEMBERS);
     }
