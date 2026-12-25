@@ -1,7 +1,6 @@
 # Counting Bot — Simplification Refactor Plan
 
-Status: **Phase 0 code is written and passes offline checks. It still needs the live test and the
-prod deploy.** Phases 1–8 are not started. The plan was written on 2026-09-15 at commit
+Status: **Phases 0–2 are written and tested live on the test server. Phases 3–8 are not started.** The plan was written on 2026-09-15 at commit
 `6e526fd` and re-checked against the code (`src/main/java/org/gudu0/countingbot/`) and freshly
 pulled `data/` on 2026-12-24.
 
@@ -557,8 +556,9 @@ live on the test server. The owner also removed the suggestion thread posting an
 7. Switch the Phase 0 guild filter's `ALLOWED_GUILD_ID` to `BotConfig.active().guildId`.
 
 **Status 2026-12-24:** code done, 53 → 45 files. A scripted run of 1,500 events through the Phase 1 and
-Phase 2 jars, on copies of the prod data, gave identical deletes, logs and saved files. Slash commands were not covered. Not
-yet run on Discord. One addition: `GoalsService.renderTo` clears its dirty flag before reading the
+Phase 2 jars, on copies of the prod data, gave identical deletes, logs and saved files. Slash commands were not covered. The
+owner then tested it live on the test server: goal message edits, `/setup`, achievements, stats,
+leaderboard, `/resync`, `/suggest`, counting with the webhook, and saving across a restart. One addition: `GoalsService.renderTo` clears its dirty flag before reading the
 count, so a resync that finishes during the boot edit isn't missed. The rest of D14 stays in Phase 5.
 
 **What breaks or needs cleanup as a result:**
