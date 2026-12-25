@@ -23,8 +23,6 @@ import org.gudu0.countingbot.goals.GoalsService;
 import org.gudu0.countingbot.goals.GoalsStore;
 import org.gudu0.countingbot.logging.LogService;
 import org.gudu0.countingbot.stats.StatsStore;
-import org.gudu0.countingbot.suggestions.SuggestionsService;
-import org.gudu0.countingbot.suggestions.SuggestionsStore;
 import org.gudu0.countingbot.util.ConsoleLog;
 import org.jetbrains.annotations.NotNull;
 
@@ -47,8 +45,6 @@ public class Main {
         // 3) Stores
         StatsStore statsStore = new StatsStore(cfg.globalFile("stats.json"));
         statsStore.startAutoFlush(10);
-        SuggestionsStore suggestionsStore = new SuggestionsStore(cfg.globalFile("suggestions.json"));
-        suggestionsStore.startAutoFlush(10);
         AchievementsStore achievementsStore = new AchievementsStore(cfg.globalFile("achievements.json"));
         achievementsStore.startAutoFlush(10);
         DisconnectStore disconnectStore = new DisconnectStore(cfg.globalFile("disconnects.json"));
@@ -61,7 +57,6 @@ public class Main {
         // 4) Services
         LogService logs = new LogService(cfg);
         GoalsService goals = new GoalsService(cfg, goalsStore, stateStore);
-        SuggestionsService suggestionsService = new SuggestionsService(suggestionsStore);
         AchievementsService achievementsService = new AchievementsService(achievementsStore, stateStore, statsStore, logs);
         CountingListener countingListener = new CountingListener(cfg, stateStore, goalsStore, statsStore, logs, goals, achievementsService);
         DisconnectDailyReporter disconnectReporter = new DisconnectDailyReporter(cfg, disconnectStore);
@@ -79,7 +74,7 @@ public class Main {
                         new CountDelayListener(cfg),
                         new ResyncListener(countingListener),
                         new GoalCommandListener(cfg, goals),
-                        new SuggestCommandListener(suggestionsService),
+                        new SuggestionsListener(cfg.globalFile("suggestions.json")),
                         new AchievementsCommandListener(achievementsService),
                         new SetupListener(cfg),
                         // Core listeners
@@ -99,7 +94,6 @@ public class Main {
         }
         logs.attach(jda);
         goals.attach(jda);
-        suggestionsService.attach(jda);
 
         // 7) Safety checks (will disable enforceDelete if perms missing)
         if (ConsoleLog.DEBUG) {

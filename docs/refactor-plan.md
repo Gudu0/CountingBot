@@ -1,6 +1,6 @@
 # Counting Bot — Simplification Refactor Plan
 
-Status: **Phases 0–2 are written and tested live on the test server. Phases 3–8 are not started.** The plan was written on 2026-09-15 at commit
+Status: **Phases 0–2 are live on prod. Phase 3 is written but not yet tested live. Phases 4–8 are not started.** The plan was written on 2026-09-15 at commit
 `6e526fd` and re-checked against the code (`src/main/java/org/gudu0/countingbot/`) and freshly
 pulled `data/` on 2026-12-24.
 
@@ -582,6 +582,11 @@ count, so a resync that finishes during the boot edit isn't missed. The rest of 
 
 Mechanical, per §3.2. No persisted field names change. `SuggestionsService.attach(JDA)` and its
 `volatile JDA jda` field go away. The thread-posting code was already deleted in Phase 1.
+
+**Status 2026-12-24:** code done, 45 → 41 files. The same `/suggest` calls through the Phase 2 and Phase 3
+jars, on a copy of the prod `suggestions.json`, gave identical replies, DMs and saved rows, including after
+a restart, with failed DMs, and with an unreadable or missing file. Failed DMs are now logged through
+`ConsoleLog` as `ERROR` lines instead of plain `System.err` text. Not yet run on Discord.
 
 ### Phase 4 — Achievements 13 → 2
 

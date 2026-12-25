@@ -5,7 +5,7 @@ plugins {
 }
 
 group = 'org.gudu0'
-version = '12.0-PHASE2-SINGLESERVER'
+version = '13.0-PHASE3-SUGGESTIONS'
 
 repositories {
     mavenCentral()
