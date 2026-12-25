@@ -12,8 +12,6 @@ import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import net.dv8tion.jda.api.interactions.commands.build.SubcommandData;
 import net.dv8tion.jda.api.requests.GatewayIntent;
-import org.gudu0.countingbot.achievements.AchievementsService;
-import org.gudu0.countingbot.achievements.AchievementsStore;
 import org.gudu0.countingbot.commands.*;
 import org.gudu0.countingbot.counting.CountingListener;
 import org.gudu0.countingbot.counting.StateStore;
@@ -45,8 +43,6 @@ public class Main {
         // 3) Stores
         StatsStore statsStore = new StatsStore(cfg.globalFile("stats.json"));
         statsStore.startAutoFlush(10);
-        AchievementsStore achievementsStore = new AchievementsStore(cfg.globalFile("achievements.json"));
-        achievementsStore.startAutoFlush(10);
         DisconnectStore disconnectStore = new DisconnectStore(cfg.globalFile("disconnects.json"));
         disconnectStore.startAutoFlush(30);
         StateStore stateStore = new StateStore(cfg.guildFile("state.json"));
@@ -57,8 +53,8 @@ public class Main {
         // 4) Services
         LogService logs = new LogService(cfg);
         GoalsService goals = new GoalsService(cfg, goalsStore, stateStore);
-        AchievementsService achievementsService = new AchievementsService(achievementsStore, stateStore, statsStore, logs);
-        CountingListener countingListener = new CountingListener(cfg, stateStore, goalsStore, statsStore, logs, goals, achievementsService);
+        Achievements achievements = new Achievements(cfg.globalFile("achievements.json"), stateStore, statsStore, logs);
+        CountingListener countingListener = new CountingListener(cfg, stateStore, goalsStore, statsStore, logs, goals, achievements);
         DisconnectDailyReporter disconnectReporter = new DisconnectDailyReporter(cfg, disconnectStore);
 
         // 5) Build JDA
@@ -75,7 +71,7 @@ public class Main {
                         new ResyncListener(countingListener),
                         new GoalCommandListener(cfg, goals),
                         new SuggestionsListener(cfg.globalFile("suggestions.json")),
-                        new AchievementsCommandListener(achievementsService),
+                        new AchievementsListener(achievements),
                         new SetupListener(cfg),
                         // Core listeners
                         countingListener,

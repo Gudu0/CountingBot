@@ -1,22 +1,20 @@
-package org.gudu0.countingbot.commands;
+package org.gudu0.countingbot;
 
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
-import org.gudu0.countingbot.achievements.AchievementDef;
-import org.gudu0.countingbot.achievements.AchievementGrantResult;
-import org.gudu0.countingbot.achievements.AchievementsService;
-import org.gudu0.countingbot.achievements.UserAchievements;
+import org.gudu0.countingbot.commands.CommandGuards;
 import org.gudu0.countingbot.util.ConsoleLog;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-public class AchievementsCommandListener extends ListenerAdapter implements CommandGuards {
-    private final AchievementsService achievements;
+/** /achievements view and /achievements grant. */
+public class AchievementsListener extends ListenerAdapter implements CommandGuards {
+    private final Achievements achievements;
 
-    public AchievementsCommandListener(AchievementsService achievements) {
+    public AchievementsListener(Achievements achievements) {
         this.achievements = achievements;
     }
 
@@ -54,23 +52,23 @@ public class AchievementsCommandListener extends ListenerAdapter implements Comm
                 ? Objects.requireNonNull(event.getOption("user")).getAsUser().getIdLong()
                 : event.getUser().getIdLong();
 
-        UserAchievements ua = achievements.userAchievements(userId);
+        Achievements.UserAchievements ua = achievements.userAchievements(userId);
 
         List<String> unlockedLines = new ArrayList<>();
         int unlockedCount = 0;
 
-        for (AchievementDef def : achievements.defs()) {
-            Long at = ua.unlockedAtMillis.get(def.id);
+        for (Achievements.Def def : Achievements.catalog()) {
+            Long at = ua.unlockedAtMillis.get(def.id());
             if (at == null) continue;
 
             unlockedCount++;
             // Keep it compact
-            unlockedLines.add("**" + def.title + "** — <t:" + (at / 1000) + ":d>");
+            unlockedLines.add("**" + def.title() + "** — <t:" + (at / 1000) + ":d>");
         }
 
         EmbedBuilder eb = new EmbedBuilder();
         eb.setTitle("Achievements");
-        eb.setDescription("User: <@" + userId + ">\nUnlocked: **" + unlockedCount + "** / **" + achievements.defs().size() + "**");
+        eb.setDescription("User: <@" + userId + ">\nUnlocked: **" + unlockedCount + "** / **" + Achievements.catalog().size() + "**");
 
         if (unlockedLines.isEmpty()) {
             eb.addField("Unlocked", "None yet.", false);
@@ -92,13 +90,10 @@ public class AchievementsCommandListener extends ListenerAdapter implements Comm
         long targetUserId = Objects.requireNonNull(event.getOption("user")).getAsUser().getIdLong();
         String achievementId = Objects.requireNonNull(event.getOption("achievement")).getAsString().trim();
 
-        AchievementDef def = null;
-        for (AchievementDef d : achievements.defs()) {
-            if (d.id.equals(achievementId)) { def = d; break; }
-        }
-        String title = def != null ? def.title : achievementId;
+        Achievements.Def def = Achievements.find(achievementId);
+        String title = def != null ? def.title() : achievementId;
 
-        AchievementGrantResult result = achievements.unlockById(
+        Achievements.GrantResult result = achievements.unlockById(
                 targetUserId, achievementId, event.getUser().getIdLong());
 
         switch (result) {

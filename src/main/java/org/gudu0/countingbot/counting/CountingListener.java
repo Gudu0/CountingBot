@@ -8,8 +8,7 @@ import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.events.session.ReadyEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import org.gudu0.countingbot.BotConfig;
-import org.gudu0.countingbot.achievements.AchievementTrigger;
-import org.gudu0.countingbot.achievements.AchievementsService;
+import org.gudu0.countingbot.Achievements;
 import org.gudu0.countingbot.goals.GoalsService;
 import org.gudu0.countingbot.goals.GoalsStore;
 import org.gudu0.countingbot.logging.LogService;
@@ -30,9 +29,9 @@ public class CountingListener extends ListenerAdapter {
     private final StatsStore stats;
     private final LogService logs;
     private final GoalsService goals;
-    private final AchievementsService achievements;
+    private final Achievements achievements;
 
-    public CountingListener(BotConfig cfg, StateStore stateStore, GoalsStore goalsStore, StatsStore stats, LogService logs, GoalsService goals, AchievementsService achievements) {
+    public CountingListener(BotConfig cfg, StateStore stateStore, GoalsStore goalsStore, StatsStore stats, LogService logs, GoalsService goals, Achievements achievements) {
         this.cfg = cfg;
         this.stateStore = stateStore;
         this.goalsStore = goalsStore;
@@ -208,7 +207,7 @@ public class CountingListener extends ListenerAdapter {
             stats.markDirty();
         }
 
-        achievements.onTrigger(AchievementTrigger.VALID_COUNT, parsed.authorId());
+        achievements.onTrigger(Achievements.Trigger.VALID_COUNT, parsed.authorId());
 
         // Goal winner check (guild-local goal)
         synchronized (goalsStore.lock) {
@@ -234,7 +233,7 @@ public class CountingListener extends ListenerAdapter {
             stateStore.markDirty();
         }
 
-        achievements.onTrigger(AchievementTrigger.INVALID_COUNT, msg.getAuthor().getIdLong());
+        achievements.onTrigger(Achievements.Trigger.INVALID_COUNT, msg.getAuthor().getIdLong());
         goals.markDirty();
     }
     private void delete(Message msg) {

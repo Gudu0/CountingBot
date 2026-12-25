@@ -1,6 +1,6 @@
 # Counting Bot — Simplification Refactor Plan
 
-Status: **Phases 0–2 are live on prod. Phase 3 is tested live on the test server. Phases 4–8 are not started.** The plan was written on 2026-09-15 at commit
+Status: **Phases 0–3 are live on prod. Phase 4 is written but not yet tested live. Phases 5–8 are not started.** The plan was written on 2026-09-15 at commit
 `6e526fd` and re-checked against the code (`src/main/java/org/gudu0/countingbot/`) and freshly
 pulled `data/` on 2026-12-24.
 
@@ -594,6 +594,13 @@ Per §3.3. The only real risk is the catalog. `AchievementsCatalog.all()` is the
 for what `/achievements view` shows and which ids `/achievements grant` accepts, so transcribe it
 verbatim: the id strings must match `achievements.json` exactly (§6.2). **Do not add definitions
 for `decreasing_count_*`** (D8). Their unlock records stay in the JSON untouched.
+
+**Status 2026-12-24:** code done, 41 → 29 files. The catalog was copied by script, and both jars list the
+same 16 achievements with the same ids, text and triggers. On copies of the prod data, the Phase 3 and
+Phase 4 jars gave identical unlocks for every user (3,540 checks), identical `/achievements` replies, and
+identical results in the 1,500-event counting replay, saved files included. The `decreasing_count_*`
+records are still there. Dropped `hidden` (never read) and `logOnUnlock` (always true) from the
+definitions. Not yet run on Discord.
 
 ### Phase 5 — Goals, stats, commands
 
