@@ -2,11 +2,8 @@ package org.gudu0.countingbot.suggestions;
 
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.User;
-import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import org.gudu0.countingbot.config.GlobalConfig;
 import org.gudu0.countingbot.util.ConsoleLog;
-
-import java.time.Instant;
 
 public class SuggestionsService {
     private final GlobalConfig cfg;
@@ -36,33 +33,9 @@ public class SuggestionsService {
 
         ConsoleLog.info("Suggestions", "Add id=" + entry.id + " authorId=" + authorId + " len=" + text.length());
 
-        postToSuggestionsChannel(entry);
-        // optional: DM notify
         dmOwner(entry);
 
         return entry;
-    }
-
-    private void postToSuggestionsChannel(SuggestionEntry e) {
-        JDA j = this.jda;
-        if (j == null) return;
-
-        long threadId = parseId(cfg.suggestionsThreadId);
-        if (threadId == 0) return;
-
-        MessageChannel ch = j.getChannelById(MessageChannel.class, threadId);
-        if (ch == null) return;
-
-        String msg =
-                "**Suggestion #" + e.id + "**\n" +
-                        "From: <@" + e.authorId + ">" + (e.authorTag != null ? " (" + e.authorTag + ")" : "") + "\n" +
-                        "When: <t:" + (e.createdAtMillis / 1000) + ":F>\n" +
-                        e.text;
-
-        ch.sendMessage(msg).queue(
-                ok -> {},
-                err -> System.err.println("Failed to post suggestion to thread/channel: " + err.getMessage())
-        );
     }
 
     private void dmOwner(SuggestionEntry e) {
@@ -80,10 +53,11 @@ public class SuggestionsService {
 
     private void sendDm(User user, SuggestionEntry e) {
         String msg =
-                "New suggestion #" + e.id + "\n" +
+                "**Suggestion #" + e.id + "**\n" +
                         "From: <@" + e.authorId + ">" + (e.authorTag != null ? " (" + e.authorTag + ")" : "") + "\n" +
-                        "When: " + Instant.ofEpochMilli(e.createdAtMillis) + "\n" +
-                        "Suggestion:\n\n" + e.text;
+                        "When: <t:" + (e.createdAtMillis / 1000) + ":F>\n" +
+                        "Suggestion:\n>>> " +
+                        e.text;
 
         user.openPrivateChannel().queue(
                 pc -> pc.sendMessage(msg).queue(

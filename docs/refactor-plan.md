@@ -296,8 +296,8 @@ object every time.
 **Replaced by:** `SuggestionsListener` — one `ListenerAdapter` handling `/suggest`, with
 `static final class Entry` and `static final class State` nested, a `JsonStore<State>` field, and
 the existing `dmOwner` / `sendDm` as private methods. `SuggestResponseListener` is already gone
-after Phase 1 (D13). `postToSuggestionsChannel` and its `parseId` helper are **deleted** (D4). They
-only ever ran when `suggestionsThreadId` was non-zero, and it never was.
+after Phase 1 (D13). `postToSuggestionsChannel` was deleted in Phase 1 (D4). `parseId` goes in
+Phase 2, when `OWNER_ID` replaces the config value it parses.
 
 **Why better:** today, changing the suggestion DM wording means locating
 `SuggestionsService.sendDm` — which is not in the file for the command you invoked.
@@ -497,8 +497,8 @@ prod screenshots in step 8, deploy, then the prod checks in §7.2.
 
 **Status 2026-12-24:** run live on the test server with the test bot. Boot, resync, deleting and
 logging wrong counts, the goal message, the disconnect message and the shutdown marker work. Not yet
-seen live: the prod deploy. Accepted counts from the owner and a webhook (§7.1) were confirmed later
-the same day.
+seen at that point: accepted counts and the prod deploy. Accepted counts from the owner and a webhook
+(§7.1) were confirmed later the same day, and the Phase 0 jar went live on prod that evening.
 
 ### Phase 1 — Delete dead code and `/suggestion_response`
 
@@ -527,8 +527,9 @@ Also bump `build.gradle` `version` to `11.0-PHASE1-DEADCODE` (Phase 0 already to
 unambiguous which jar is running during a rollback.
 
 **Status 2026-12-24:** code done, 56 → 53 files and 337 lines removed. The Phase 0 and Phase 1 jars gave
-identical achievement results on copies of the prod data, and `negCounts` survived a save. Not yet
-run on Discord.
+identical achievement results on copies of the prod data, and `negCounts` survived a save. Tested
+live on the test server. The owner also removed the suggestion thread posting and
+`suggestionsThreadId` here (planned for Phase 2) and reformatted the suggestion DM.
 
 ### Phase 2 — Single server
 
@@ -538,13 +539,11 @@ run on Discord.
    in this phase (§6.3).
 2. Delete `GuildManager`, `GuildContext`, `GuildJoinListener`, `GuildGoalsServiceRegistry`,
    `GuildConfig`, `GlobalConfig`, `TypedConfigStore`, `SafetyChecks`, `BotPaths`.
-3. Redistribute `GlobalConfig`'s three fields:
+3. Redistribute `GlobalConfig`'s two remaining fields (`suggestionsThreadId` went in Phase 1):
    - `disconnectThreadId` → the profile's single log thread (D4).
-   - `suggestionsThreadId` → deleted, together with `SuggestionsService.postToSuggestionsChannel`
-     and `parseId` (D4). The deletion happens here rather than in Phase 3 because
-     `GlobalConfig` disappears in this phase.
    - `suggestionsNotifyUserId` → `BotConfig.OWNER_ID`, which also replaces the
-     `733113260496126053L` literal in `CountingListener`.
+     `733113260496126053L` literal in `CountingListener`. `SuggestionsService.parseId` then has no
+     caller and goes too.
 4. Drop the `guildId` parameter from `LogService.log`, `AchievementsService.onTrigger`,
    `AchievementsService.unlockById`, `CountingListener.resyncNow/accept/markIncorrect/
    delete/logDecision`, and `AchievementContext`.
@@ -577,7 +576,7 @@ run on Discord.
 ### Phase 3 — Suggestions 6 → 1
 
 Mechanical, per §3.2. No persisted field names change. `SuggestionsService.attach(JDA)` and its
-`volatile JDA jda` field go away. The thread-posting code was already deleted in Phase 2.
+`volatile JDA jda` field go away. The thread-posting code was already deleted in Phase 1.
 
 ### Phase 4 — Achievements 13 → 2
 
@@ -996,7 +995,7 @@ This is a **simplification pass**. Explicitly out of scope:
 | Remove `/suggestion_response`                                      | D13                      | 1     |
 | Remove `/setup setcountingchannel`, `/setup setlogthread`          | D3                       | 2     |
 | Reword the four messages that name `/setup setcountingchannel`     | D3                       | 2     |
-| Delete suggestions thread posting                                  | D4                       | 2     |
+| Delete suggestions thread posting                                  | D4                       | 1     |
 | Remove `/countdelay`                                               | D2                       | 5     |
 | `GoalsService` locking fix                                         | Correctness (D14)        | 5     |
 | Disconnect summary goes through `Log`, respects `enableLogs`       | D4                       | 6     |

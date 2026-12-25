@@ -8,7 +8,6 @@ public class GlobalConfig {
     /** Disconnect Thread ID for logging disconnects (one ops thread for the whole bot). */
     public String disconnectThreadId = "";
 
-    /** Suggestions thread and DM target are global by your design. */
-    public String suggestionsThreadId = "0";
+    /** User who gets a DM for each /suggest. */
     public String suggestionsNotifyUserId = "0";
 }
