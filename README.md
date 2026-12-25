@@ -105,7 +105,6 @@ All commands are **ephemeral** (only visible to the user).
 - `/stats [user]` — view counting stats
 - `/leaderboard` — top counters
 - `/achievements view [user]` — unlocked achievements
-- `/achievements grant <user> <achievement>` — give a user an achievement (admin only)
 
 ### Counting
 - `/resync` — re-scan the counting channel and rebuild state

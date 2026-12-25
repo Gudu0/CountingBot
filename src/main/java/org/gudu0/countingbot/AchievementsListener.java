@@ -3,15 +3,14 @@ package org.gudu0.countingbot;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
-import org.gudu0.countingbot.commands.CommandGuards;
 import org.gudu0.countingbot.util.ConsoleLog;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-/** /achievements view and /achievements grant. */
-public class AchievementsListener extends ListenerAdapter implements CommandGuards {
+/** /achievements view. */
+public class AchievementsListener extends ListenerAdapter {
     private final Achievements achievements;
 
     public AchievementsListener(Achievements achievements) {
@@ -35,14 +34,13 @@ public class AchievementsListener extends ListenerAdapter implements CommandGuar
 
         String sub = event.getSubcommandName();
         if (sub == null) {
-            event.reply("Missing subcommand. Use /achievements view or /achievements grant.")
+            event.reply("Missing subcommand. Use /achievements view.")
                     .setEphemeral(true).queue();
             return;
         }
 
         switch (sub) {
             case "view" -> handleView(event);
-            case "grant" -> handleGrant(event);
             default -> event.reply("Unknown subcommand: " + sub).setEphemeral(true).queue();
         }
     }
@@ -81,33 +79,5 @@ public class AchievementsListener extends ListenerAdapter implements CommandGuar
         }
 
         event.replyEmbeds(eb.build()).setEphemeral(true).queue();
-    }
-
-    private void handleGrant(SlashCommandInteractionEvent event) {
-        if (requireGuild(event) == null) return;
-        if (!requireAdmin(event)) return;
-
-        long targetUserId = Objects.requireNonNull(event.getOption("user")).getAsUser().getIdLong();
-        String achievementId = Objects.requireNonNull(event.getOption("achievement")).getAsString().trim();
-
-        Achievements.Def def = Achievements.find(achievementId);
-        String title = def != null ? def.title() : achievementId;
-
-        Achievements.GrantResult result = achievements.unlockById(
-                targetUserId, achievementId, event.getUser().getIdLong());
-
-        switch (result) {
-            case GRANTED -> {
-                event.reply("Granted **" + title + "** to <@" + targetUserId + ">.")
-                        .setEphemeral(true).queue();
-                ConsoleLog.info("Achievements", "Admin grant: id=" + achievementId
-                        + " to userId=" + targetUserId
-                        + " by adminId=" + event.getUser().getId());
-            }
-            case ALREADY_UNLOCKED -> event.reply("<@" + targetUserId + "> already has **" + title + "**.")
-                    .setEphemeral(true).queue();
-            case UNKNOWN_ACHIEVEMENT_ID -> event.reply("No achievement with id `" + achievementId + "`.")
-                    .setEphemeral(true).queue();
-        }
     }
 }

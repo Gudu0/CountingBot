@@ -1,6 +1,6 @@
 # Counting Bot — Simplification Refactor Plan
 
-Status: **Phases 0–3 are live on prod. Phase 4 is written but not yet tested live. Phases 5–8 are not started.** The plan was written on 2026-09-15 at commit
+Status: **Phases 0–3 are live on prod. Phase 4 is tested live on the test server. Phases 5–8 are not started.** The plan was written on 2026-09-15 at commit
 `6e526fd` and re-checked against the code (`src/main/java/org/gudu0/countingbot/`) and freshly
 pulled `data/` on 2026-12-24.
 
@@ -314,7 +314,7 @@ construct-then-attach dance is unnecessary.
   `interface Cond`, `static final class UserAchievements`, `static final class State`,
   the catalog as a private `static List<Def> CATALOG`, and the surviving condition
   factories (`globalEquals`, `userStatAtLeast`, `never`) as private statics.
-- `AchievementsListener.java` — `/achievements view|grant` (Rule 1).
+- `AchievementsListener.java` — `/achievements view` (Rule 1; `grant` was removed, D18).
 
 **Why better:** adding one achievement currently means editing `AchievementsCatalog`, and
 possibly `StatKey` or `GlobalKey`, and possibly `Conditions` (to add a factory) and its
@@ -600,7 +600,10 @@ same 16 achievements with the same ids, text and triggers. On copies of the prod
 Phase 4 jars gave identical unlocks for every user (3,540 checks), identical `/achievements` replies, and
 identical results in the 1,500-event counting replay, saved files included. The `decreasing_count_*`
 records are still there. Dropped `hidden` (never read) and `logOnUnlock` (always true) from the
-definitions. Not yet run on Discord.
+definitions. The owner then tested `/achievements` and an unlock from counting on the test server.
+
+Afterwards the owner asked to drop `/achievements grant` (D18). `grantedByAdminUserId` went with it: it was
+empty for every prod user in the 2026-12-24 data, and older jars read files without it.
 
 ### Phase 5 — Goals, stats, commands
 
@@ -919,7 +922,7 @@ Run on the test server with the test profile before the same jar touches prod.
   three distinct replies. `decreasing_count_` unlocks are still present in the JSON after a flush.
 - *Phase 5:* every command still responds: `/ping /stats /leaderboard /resync /setup status
   /setup setdelay /setup setenforcedelete /setup setenablelogs /goal set|clear|view /suggest
-  /achievements view|grant`. `/countdelay` is gone. `/setup setdelay` from
+  /achievements view`. `/countdelay` is gone. `/setup setdelay` from
   a friend's account without permissions → denied.
 - *Phase 6:* disable your PC's network adapter for about 30s → one disconnect message is created,
   then **edited** on the next disconnect, not duplicated. Log lines still reach the log thread and
@@ -1044,6 +1047,7 @@ This is a **simplification pass**. Explicitly out of scope:
 | D15 | Test server IDs (2026-12-24)               | Guild `1428165470766366733`, counting channel `1461275135024566386`, log thread `1585637402741973072`. | Phases 0, 2   |
 | D16 | Weeks with zero disconnects (2026-12-24)   | Still post a message. Weeks start on Monday, LA time. | Phase 7       |
 | D17 | Second test account (2026-12-24)           | The old alt is gone. Use a webhook in the test counting channel (§7.1). | §7            |
+| D18 | `/achievements grant` (2026-12-25)        | Remove it. Not needed. | Phase 4       |
 
 ### 10.2 Remaining questions
 

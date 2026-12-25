@@ -157,8 +157,6 @@ public class Achievements {
     // Unlocking
     // ----------------------------
 
-    public enum GrantResult { GRANTED, ALREADY_UNLOCKED, UNKNOWN_ACHIEVEMENT_ID }
-
     private final JsonStore<State> store;
     private final StateStore stateStore;
     private final StatsStore statsStore;
@@ -174,14 +172,6 @@ public class Achievements {
 
     public static List<Def> catalog() {
         return CATALOG;
-    }
-
-    /** The achievement with this id, or null. */
-    public static Def find(String id) {
-        for (Def def : CATALOG) {
-            if (def.id().equals(id)) return def;
-        }
-        return null;
     }
 
     public UserAchievements userAchievements(long userId) {
@@ -219,25 +209,17 @@ public class Achievements {
         }
     }
 
+    /** Unlocks one achievement directly, for the ones no trigger covers. */
     public void unlockById(long userId, String achievementId) {
-        unlockById(userId, achievementId, null);
-    }
+        for (Def def : CATALOG) {
+            if (!def.id().equals(achievementId)) continue;
 
-    /** Unlocks one achievement directly. For an admin grant, also records which admin did it. */
-    public GrantResult unlockById(long userId, String achievementId, Long grantedByAdminUserId) {
-        Def def = find(achievementId);
-        if (def == null) return GrantResult.UNKNOWN_ACHIEVEMENT_ID;
-
-        synchronized (store.lock) {
-            UserAchievements ua = store.get().getOrCreate(userId);
-            if (ua.isUnlocked(def.id())) return GrantResult.ALREADY_UNLOCKED;
-
-            if (grantedByAdminUserId != null) {
-                ua.grantedByAdminUserId.put(def.id(), grantedByAdminUserId);
+            synchronized (store.lock) {
+                UserAchievements ua = store.get().getOrCreate(userId);
+                if (!ua.isUnlocked(def.id())) unlock(ua, def, userId, System.currentTimeMillis());
             }
-            unlock(ua, def, userId, System.currentTimeMillis());
+            return;
         }
-        return GrantResult.GRANTED;
     }
 
     /** Call while holding store.lock. */
@@ -265,10 +247,6 @@ public class Achievements {
         /** Achievement id -> when it was unlocked. */
         @SuppressWarnings("CanBeFinal")
         public Map<String, Long> unlockedAtMillis = new HashMap<>();
-
-        /** Achievement id -> the admin who granted it. Only for unlocks from /achievements grant. */
-        @SuppressWarnings("CanBeFinal")
-        public Map<String, Long> grantedByAdminUserId = new HashMap<>();
 
         boolean isUnlocked(String id) {
             return unlockedAtMillis.containsKey(id);
