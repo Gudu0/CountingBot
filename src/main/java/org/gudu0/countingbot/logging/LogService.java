@@ -2,8 +2,7 @@ package org.gudu0.countingbot.logging;
 
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
-import org.gudu0.countingbot.guild.GuildContext;
-import org.gudu0.countingbot.guild.GuildManager;
+import org.gudu0.countingbot.BotConfig;
 import org.gudu0.countingbot.util.ConsoleLog;
 
 import java.time.ZoneId;
@@ -14,11 +13,11 @@ public class LogService {
     public static final ZoneId ZONE = ZoneId.of("America/Los_Angeles");
     public static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-    private final GuildManager guilds;
+    private final BotConfig cfg;
     private volatile JDA jda;
 
-    public LogService(GuildManager guilds) {
-        this.guilds = guilds;
+    public LogService(BotConfig cfg) {
+        this.cfg = cfg;
     }
 
     public void attach(JDA jda) {
@@ -29,26 +28,24 @@ public class LogService {
         ConsoleLog.info("LogService", message);
     }
 
-    public void log(long guildId, String message) {
+    public void log(String message) {
         // Always console-log
-        ConsoleLog.info("LogService", "guildId=" + guildId + " | " + message);
+        ConsoleLog.info("LogService", message);
 
         JDA j = this.jda;
         if (j == null) return;
 
-        GuildContext ctx = guilds.get(guildId);
-        if (!ctx.cfg.enableLogs) return;
-        if (ctx.cfg.logThreadId == null || ctx.cfg.logThreadId.isBlank()) return;
+        if (!cfg.settings.enableLogs) return;
 
-        MessageChannel ch = j.getChannelById(MessageChannel.class, ctx.cfg.logThreadId);
+        MessageChannel ch = j.getChannelById(MessageChannel.class, cfg.logThreadId);
         if (ch == null) {
-            ConsoleLog.warn("LogService", "guildId=" + guildId + " logThreadId not found: " + ctx.cfg.logThreadId);
+            ConsoleLog.warn("LogService", "logThreadId not found: " + cfg.logThreadId);
             return;
         }
 
         ch.sendMessage(message).queue(
                 ok -> {},
-                err -> ConsoleLog.error("LogService", "guildId=" + guildId + " failed sending log: " + err.getMessage(), err)
+                err -> ConsoleLog.error("LogService", "Failed sending log: " + err.getMessage(), err)
         );
     }
 }

@@ -4,21 +4,18 @@ import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import net.dv8tion.jda.api.interactions.commands.OptionMapping;
-import org.gudu0.countingbot.guild.GuildContext;
-import org.gudu0.countingbot.guild.GuildManager;
+import org.gudu0.countingbot.BotConfig;
 import org.gudu0.countingbot.util.ConsoleLog;
 
 /**
- * /countdelay [seconds] (per guild)
- * <p>
- * Multi-guild: updates data/guilds/[guildId]/config.json.
+ * /countdelay [seconds]
  */
 public class CountDelayListener extends ListenerAdapter {
 
-    private final GuildManager guilds;
+    private final BotConfig cfg;
 
-    public CountDelayListener(GuildManager guilds) {
-        this.guilds = guilds;
+    public CountDelayListener(BotConfig cfg) {
+        this.cfg = cfg;
     }
 
     @Override
@@ -47,21 +44,18 @@ public class CountDelayListener extends ListenerAdapter {
             return;
         }
 
-        long guildId = event.getGuild().getIdLong();
-        GuildContext ctx = guilds.get(guildId);
-
-        ctx.cfg.countingDelaySeconds = seconds;
+        cfg.settings.countingDelaySeconds = seconds;
 
         try {
-            ctx.configStore.save();
+            cfg.save();
 
             if (ConsoleLog.DEBUG) {
-                ConsoleLog.debug("CountDelay", "guildId=" + guildId + " set delay=" + seconds);
+                ConsoleLog.debug("CountDelay", "set delay=" + seconds);
             }
 
             event.reply("Count delay set to **" + seconds + "s** for this server.").setEphemeral(true).queue();
         } catch (Exception e) {
-            ConsoleLog.error("CountDelay", "guildId=" + guildId + " failed saving config: " + e.getMessage(), e);
+            ConsoleLog.error("CountDelay", "Failed saving config: " + e.getMessage(), e);
             event.reply("Failed saving config: " + e.getMessage()).setEphemeral(true).queue();
         }
     }

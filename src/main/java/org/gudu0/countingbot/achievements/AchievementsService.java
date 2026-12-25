@@ -2,7 +2,6 @@ package org.gudu0.countingbot.achievements;
 
 import org.gudu0.countingbot.counting.CountingState;
 import org.gudu0.countingbot.counting.StateStore;
-import org.gudu0.countingbot.guild.GuildManager;
 import org.gudu0.countingbot.logging.LogService;
 import org.gudu0.countingbot.stats.StatsStore;
 import org.gudu0.countingbot.stats.UserStats;
@@ -13,22 +12,16 @@ import java.util.List;
 public class AchievementsService {
     private final AchievementsStore store;
 
-    // Multi-guild: counting state is per guild.
-    private final GuildManager guilds;
-
+    private final StateStore stateStore;
     private final StatsStore statsStore;
     private final LogService logs;
 
     @SuppressWarnings("SpellCheckingInspection")
     private final List<AchievementDef> defs = AchievementsCatalog.all();
 
-    /**
-     * Achievements are global (stored under data/global/achievements.json), but
-     * the counting snapshot (lastNumber) comes from the triggering guild.
-     */
-    public AchievementsService(AchievementsStore store, GuildManager guilds, StatsStore statsStore, LogService logs) {
+    public AchievementsService(AchievementsStore store, StateStore stateStore, StatsStore statsStore, LogService logs) {
         this.store = store;
-        this.guilds = guilds;
+        this.stateStore = stateStore;
         this.statsStore = statsStore;
         this.logs = logs;
     }
@@ -44,14 +37,13 @@ public class AchievementsService {
         }
     }
 
-    public void onTrigger(AchievementTrigger trigger, long guildId, long userId) {
+    public void onTrigger(AchievementTrigger trigger, long userId) {
         long now = System.currentTimeMillis();
 
         // Build snapshots under locks (short + safe)
         AchievementContext.CountingSnapshot cs;
-        StateStore ss = guilds.get(guildId).stateStore;
-        synchronized (ss.lock) {
-            CountingState s = ss.state();
+        synchronized (stateStore.lock) {
+            CountingState s = stateStore.state();
             cs = new AchievementContext.CountingSnapshot(s.lastNumber);
         }
 
@@ -64,7 +56,7 @@ public class AchievementsService {
             );
         }
 
-        AchievementContext ctx = new AchievementContext(guildId, userId, now, cs, us);
+        AchievementContext ctx = new AchievementContext(userId, now, cs, us);
 
         boolean unlockedAny = false;
 
@@ -81,8 +73,8 @@ public class AchievementsService {
 
                     if (def.logOnUnlock && logs != null) {
                         // No mention ping in logs; keep it plain.
-                        logs.log(guildId, "Achievement unlocked: " + def.title + ", by <@" + userId + ">!");
-                        ConsoleLog.info("Achievements", "Unlocked id=" + def.id + " title=\"" + def.title + "\" userId=" + userId + " guildId=" + guildId);
+                        logs.log("Achievement unlocked: " + def.title + ", by <@" + userId + ">!");
+                        ConsoleLog.info("Achievements", "Unlocked id=" + def.id + " title=\"" + def.title + "\" userId=" + userId);
                     }
                 }
             }
@@ -91,8 +83,8 @@ public class AchievementsService {
         }
     }
 
-    public void unlockById(long guildId, long userId, String achievementId) {
-        unlockById(guildId, userId, achievementId, null);
+    public void unlockById(long userId, String achievementId) {
+        unlockById(userId, achievementId, null);
     }
 
     /**
@@ -100,7 +92,7 @@ public class AchievementsService {
      * granter id recorded for admin grants (see UserAchievements#grantedByAdminUserId).
      * The unlock log message is identical regardless of how the unlock happened.
      */
-    public AchievementGrantResult unlockById(long guildId, long userId, String achievementId, Long grantedByAdminUserId) {
+    public AchievementGrantResult unlockById(long userId, String achievementId, Long grantedByAdminUserId) {
         long now = System.currentTimeMillis();
 
         AchievementDef def = null;
@@ -120,7 +112,7 @@ public class AchievementsService {
             store.markDirty();
 
             if (def.logOnUnlock && logs != null) {
-                logs.log(guildId, "Achievement unlocked: " + def.title + ", by <@" + userId + ">!");
+                logs.log("Achievement unlocked: " + def.title + ", by <@" + userId + ">!");
             }
         }
 

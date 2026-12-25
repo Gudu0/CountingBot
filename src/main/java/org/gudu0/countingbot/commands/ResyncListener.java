@@ -6,7 +6,7 @@ import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import org.gudu0.countingbot.counting.CountingListener;
 
 /**
- * /resync (per guild)
+ * /resync
  */
 public class ResyncListener extends ListenerAdapter {
 
@@ -30,11 +30,9 @@ public class ResyncListener extends ListenerAdapter {
             return;
         }
 
-        long guildId = event.getGuild().getIdLong();
-
         event.reply("Resyncing...").setEphemeral(true).queue();
 
-        counting.resyncNow(event.getJDA(), guildId, r -> {
+        counting.resyncNow(event.getJDA(), r -> {
             if (!r.found()) {
                 event.getHook().editOriginal("Resync complete: no valid count found in last 10 messages.").queue();
             } else {

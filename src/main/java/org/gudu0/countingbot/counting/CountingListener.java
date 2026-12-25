@@ -7,80 +7,52 @@ import net.dv8tion.jda.api.events.message.MessageDeleteEvent;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.events.session.ReadyEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
+import org.gudu0.countingbot.BotConfig;
 import org.gudu0.countingbot.achievements.AchievementTrigger;
 import org.gudu0.countingbot.achievements.AchievementsService;
-import org.gudu0.countingbot.goals.GuildGoalsServiceRegistry;
-import org.gudu0.countingbot.guild.GuildContext;
-import org.gudu0.countingbot.guild.GuildManager;
+import org.gudu0.countingbot.goals.GoalsService;
+import org.gudu0.countingbot.goals.GoalsStore;
 import org.gudu0.countingbot.logging.LogService;
 import org.gudu0.countingbot.stats.StatsStore;
 import org.gudu0.countingbot.stats.UserStats;
-import org.gudu0.countingbot.util.BotPaths;
 import org.gudu0.countingbot.util.ConsoleLog;
 import org.jetbrains.annotations.NotNull;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.function.Consumer;
-import java.util.stream.Stream;
 
 public class CountingListener extends ListenerAdapter {
 
     private static final int RESYNC_HISTORY = 10;
 
-    private final GuildManager guilds;
+    private final BotConfig cfg;
+    private final StateStore stateStore;
+    private final GoalsStore goalsStore;
     private final StatsStore stats;
     private final LogService logs;
-    private final GuildGoalsServiceRegistry goalsRegistry;
+    private final GoalsService goals;
     private final AchievementsService achievements;
 
-    public CountingListener(GuildManager guilds, StatsStore stats, LogService logs, GuildGoalsServiceRegistry goalsRegistry, AchievementsService achievements) {
-        this.guilds = guilds;
+    public CountingListener(BotConfig cfg, StateStore stateStore, GoalsStore goalsStore, StatsStore stats, LogService logs, GoalsService goals, AchievementsService achievements) {
+        this.cfg = cfg;
+        this.stateStore = stateStore;
+        this.goalsStore = goalsStore;
         this.stats = stats;
         this.logs = logs;
-        this.goalsRegistry = goalsRegistry;
+        this.goals = goals;
         this.achievements = achievements;
     }
 
     @Override
     public void onReady(@NotNull ReadyEvent event) {
-        // On boot: resync ONLY guilds that already have data/guilds/<id>/ on disk.
-        // (This avoids creating folders for every guild automatically.)
-        List<Long> configured = listGuildDirsOnDisk();
-
-        if (configured.isEmpty()) {
-            ConsoleLog.warn("Resync", "No configured guild folders found in " + BotPaths.GUILDS_DIR + " — skipping boot resync.");
-            return;
-        }
-
-        ConsoleLog.info("Resync", "Boot resync for configuredGuilds=" + configured.size());
-
-        for (long guildId : configured) {
-            if (event.getJDA().getGuildById(guildId) == null) {
-                ConsoleLog.warn("Resync", "Guild folder exists but bot is not in guildId=" + guildId + " — skipping.");
-                continue;
-            }
-
-            GuildContext ctx = guilds.get(guildId);
-            if (ctx.cfg.countingChannelId == null || ctx.cfg.countingChannelId.isBlank()) {
-                ConsoleLog.warn("Resync", "guildId=" + guildId + " has no countingChannelId configured — skipping.");
-                continue;
-            }
-
-            resyncNow(event.getJDA(), guildId, r -> {
-                if (r.found()) {
-
-                    if (ConsoleLog.DEBUG) {
-                        ConsoleLog.debug("Resync", "guildId=" + guildId + " init: last=" + r.number() + " user=" + r.userId());
-                    }
-
-                } else {
-                    ConsoleLog.warn("Resync", "guildId=" + guildId + " init: no valid count found");
+        resyncNow(event.getJDA(), r -> {
+            if (r.found()) {
+                if (ConsoleLog.DEBUG) {
+                    ConsoleLog.debug("Resync", "init: last=" + r.number() + " user=" + r.userId());
                 }
-            });
-        }
+            } else {
+                ConsoleLog.warn("Resync", "init: no valid count found");
+            }
+        });
     }
 
     @Override
@@ -88,18 +60,12 @@ public class CountingListener extends ListenerAdapter {
 
         if (!event.isFromGuild()) return;
 
-        long guildId = event.getGuild().getIdLong();
-        GuildContext ctx = guilds.get(guildId);
-
-        // Only active if this guild configured a counting channel
-        String countingChannelId = ctx.cfg.countingChannelId;
-        if (countingChannelId == null || countingChannelId.isBlank()) return;
-        if (!event.getChannel().getId().equals(countingChannelId)) return;
+        if (event.getChannel().getIdLong() != cfg.countingChannelId) return;
 
         Message msg = event.getMessage();
 
         //Gudu Check
-        if (msg.getAuthor().getIdLong() == 733113260496126053L ) {
+        if (msg.getAuthor().getIdLong() == BotConfig.OWNER_ID) {
             //Special Check
             String gudumsg = msg.getContentRaw();
             if (gudumsg.startsWith("!")) {
@@ -113,9 +79,9 @@ public class CountingListener extends ListenerAdapter {
 
         if (parsed == null) {
             // Not a strict number -> invalid (delete if enforced)
-            logDecision(guildId, "INVALID (not strict integer)", msg);
-            markIncorrect(ctx, guildId, msg);
-            if (ctx.cfg.enforceDelete) delete(ctx, guildId, msg);
+            logDecision("INVALID (not strict integer)", msg);
+            markIncorrect(msg);
+            if (cfg.settings.enforceDelete) delete(msg);
             return;
         }
 
@@ -125,8 +91,8 @@ public class CountingListener extends ListenerAdapter {
         long lastUserId;
         Long lastTime;
 
-        synchronized (ctx.stateStore.lock) {
-            CountingState st = ctx.stateStore.state();
+        synchronized (stateStore.lock) {
+            CountingState st = stateStore.state();
             lastNumber = st.lastNumber;
             lastUserId = st.lastUserId;
             expected = st.lastNumber + 1;
@@ -135,88 +101,80 @@ public class CountingListener extends ListenerAdapter {
 
         // init start behavior
         if (lastNumber == -1) {
-            accept(ctx, guildId, parsed, msg, "ACCEPT (init start)");
+            accept(parsed, msg, "ACCEPT (init start)");
             return;
         }
 
         // Wrong number
         if (parsed.number() != expected) {
 
-            logDecision(guildId, "INVALID (expected " + expected + ", got " + parsed.number() + ")", msg);
+            logDecision("INVALID (expected " + expected + ", got " + parsed.number() + ")", msg);
 
             // Saboteur hook: someone caused someone else to fail (same as before)
             if (parsed.number() == lastNumber && lastUserId != 0 && parsed.authorId() != lastUserId) {
-                achievements.unlockById(guildId, lastUserId, "cause_fail");
+                achievements.unlockById(lastUserId, "cause_fail");
             }
 
-            markIncorrect(ctx, guildId, msg);
-            if (ctx.cfg.enforceDelete) delete(ctx, guildId, msg);
+            markIncorrect(msg);
+            if (cfg.settings.enforceDelete) delete(msg);
             return;
         }
 
         // Same user twice
         if (parsed.authorId() == lastUserId) {
-            logDecision(guildId, "INVALID (same user twice)", msg);
-            markIncorrect(ctx, guildId, msg);
-            if (ctx.cfg.enforceDelete) delete(ctx, guildId, msg);
+            logDecision("INVALID (same user twice)", msg);
+            markIncorrect(msg);
+            if (cfg.settings.enforceDelete) delete(msg);
             return;
         }
 
         // Cooldown (only between VALID counts)
         if (lastTime != null) {
             long now = System.currentTimeMillis();
-            long minGapMs = ctx.cfg.countingDelaySeconds * 1000L;
+            long minGapMs = cfg.settings.countingDelaySeconds * 1000L;
             if (now - lastTime < minGapMs) {
-                logDecision(guildId, "INVALID (cooldown " + ctx.cfg.countingDelaySeconds + "s)", msg);
+                logDecision("INVALID (cooldown " + cfg.settings.countingDelaySeconds + "s)", msg);
 
                 // Not shaming cooldown violations (by design)
-                if (ctx.cfg.enforceDelete) delete(ctx, guildId, msg);
+                if (cfg.settings.enforceDelete) delete(msg);
                 return;
             }
         }
 
-        accept(ctx, guildId, parsed, msg, "ACCEPT");
+        accept(parsed, msg, "ACCEPT");
     }
 
     @Override
     public void onMessageDelete(MessageDeleteEvent event) {
-        if (event.getGuild() == null) return;
-
-        long guildId = event.getGuild().getIdLong();
-        GuildContext ctx = guilds.get(guildId);
-
-        String countingChannelId = ctx.cfg.countingChannelId;
-        if (countingChannelId == null || countingChannelId.isBlank()) return;
-
-        if (!event.getChannel().getId().equals(countingChannelId)) return;
+        if (event.getChannel().getIdLong() != cfg.countingChannelId) return;
 
         long deletedId = event.getMessageIdLong();
 
         boolean shouldResync;
-        synchronized (ctx.stateStore.lock) {
-            long lastMsgId = ctx.stateStore.state().lastMessageId;
+        synchronized (stateStore.lock) {
+            long lastMsgId = stateStore.state().lastMessageId;
             shouldResync = (lastMsgId == 0 || deletedId == lastMsgId);
         }
 
         if (!shouldResync) return;
 
-        ConsoleLog.warn("Counting", "guildId=" + guildId + " last count message deleted (or unknown). Resyncing...");
-        logs.log(guildId, "Last accepted count was deleted; global streak reset and resync triggered.");
+        ConsoleLog.warn("Counting", "last count message deleted (or unknown). Resyncing...");
+        logs.log("Last accepted count was deleted; global streak reset and resync triggered.");
 
-        synchronized (ctx.stateStore.lock) {
-            ctx.stateStore.state().globalStreakCurrent = 0;
-            ctx.stateStore.markDirty();
+        synchronized (stateStore.lock) {
+            stateStore.state().globalStreakCurrent = 0;
+            stateStore.markDirty();
         }
 
-        goalsRegistry.markDirtyIfExists(guildId);
+        goals.markDirty();
 
-        resyncNow(event.getJDA(), guildId, r -> {
+        resyncNow(event.getJDA(), r -> {
             if (r.found()) {
                 if (ConsoleLog.DEBUG) {
-                    ConsoleLog.debug("Resync", "guildId=" + guildId + " post-delete: last=" + r.number() + " user=" + r.userId());
+                    ConsoleLog.debug("Resync", "post-delete: last=" + r.number() + " user=" + r.userId());
                 }
             } else {
-                ConsoleLog.warn("Resync", "guildId=" + guildId + " post-delete: no valid count found");
+                ConsoleLog.warn("Resync", "post-delete: no valid count found");
             }
         });
     }
@@ -225,12 +183,12 @@ public class CountingListener extends ListenerAdapter {
     // Core actions
     // ----------------------------
 
-    private void accept(GuildContext ctx, long guildId, CountVerifier.Parsed parsed, Message msg, String reason) {
+    private void accept(CountVerifier.Parsed parsed, Message msg, String reason) {
         long now = System.currentTimeMillis();
 
         // Update counting state (guild-local)
-        synchronized (ctx.stateStore.lock) {
-            CountingState st = ctx.stateStore.state();
+        synchronized (stateStore.lock) {
+            CountingState st = stateStore.state();
             st.lastNumber = parsed.number();
             st.lastUserId = parsed.authorId();
             st.lastMessageId = msg.getIdLong();
@@ -239,7 +197,7 @@ public class CountingListener extends ListenerAdapter {
             st.globalStreakCurrent++;
             if (st.globalStreakCurrent > st.globalStreakBest) st.globalStreakBest = st.globalStreakCurrent;
 
-            ctx.stateStore.markDirty();
+            stateStore.markDirty();
         }
 
         // Update global stats (bot-wide)
@@ -250,20 +208,20 @@ public class CountingListener extends ListenerAdapter {
             stats.markDirty();
         }
 
-        achievements.onTrigger(AchievementTrigger.VALID_COUNT, guildId, parsed.authorId());
+        achievements.onTrigger(AchievementTrigger.VALID_COUNT, parsed.authorId());
 
         // Goal winner check (guild-local goal)
-        synchronized (ctx.goalsStore.lock) {
-            if (ctx.goalsStore.state().active && parsed.number() == ctx.goalsStore.state().target) {
-                achievements.unlockById(guildId, parsed.authorId(), "goal_winner");
+        synchronized (goalsStore.lock) {
+            if (goalsStore.state().active && parsed.number() == goalsStore.state().target) {
+                achievements.unlockById(parsed.authorId(), "goal_winner");
             }
         }
 
-        goalsRegistry.markDirtyOrCreate(guildId);
+        goals.markDirty();
 
-        logDecision(guildId, reason, msg);
+        logDecision(reason, msg);
     }
-    private void markIncorrect(GuildContext ctx, long guildId, Message msg) {
+    private void markIncorrect(Message msg) {
         long now = System.currentTimeMillis();
 
         synchronized (stats.lock) {
@@ -271,40 +229,26 @@ public class CountingListener extends ListenerAdapter {
             stats.markDirty();
         }
 
-        synchronized (ctx.stateStore.lock) {
-            ctx.stateStore.state().globalStreakCurrent = 0;
-            ctx.stateStore.markDirty();
+        synchronized (stateStore.lock) {
+            stateStore.state().globalStreakCurrent = 0;
+            stateStore.markDirty();
         }
 
-        achievements.onTrigger(AchievementTrigger.INVALID_COUNT, guildId, msg.getAuthor().getIdLong());
-        goalsRegistry.markDirtyIfExists(guildId);
+        achievements.onTrigger(AchievementTrigger.INVALID_COUNT, msg.getAuthor().getIdLong());
+        goals.markDirty();
     }
-    private void delete(GuildContext ctx, long guildId, Message msg) {
+    private void delete(Message msg) {
         msg.delete().queue(
                 ok -> { },
                 err -> {
-                    ConsoleLog.error("Counting", "guildId=" + guildId + " delete failed: " + err.getMessage(), err);
+                    ConsoleLog.error("Counting", "delete failed: " + err.getMessage(), err);
 
-                    // If deletion is enabled but now failing, permanently disable it.
-                    synchronized (ctx) {
-                        if (ctx.cfg.enforceDelete) {
-                            ctx.cfg.enforceDelete = false;
-                            try {
-                                ctx.configStore.save();
-                                ConsoleLog.warn("Counting",
-                                        "Auto-disabled enforceDelete for guildId=" + guildId +
-                                                " due to delete failure: " + err.getMessage());
-                            } catch (Exception e) {
-                                ConsoleLog.error("Counting",
-                                        "Failed to save config after auto-disabling enforceDelete guildId=" + guildId +
-                                                ": " + e.getMessage(), e);
-                            }
-                        }
-                    }
+                    // Turn deletion off rather than keep failing.
+                    cfg.disableEnforceDelete("delete failure: " + err.getMessage());
                 }
         );
 
-        logs.log(guildId, "Deleted invalid count by " + msg.getAuthor().getName() + ": " + parseDeleteMessage(msg.getContentRaw()));
+        logs.log("Deleted invalid count by " + msg.getAuthor().getName() + ": " + parseDeleteMessage(msg.getContentRaw()));
     }
 
 
@@ -317,42 +261,25 @@ public class CountingListener extends ListenerAdapter {
             .replaceAll("\\s{2,}", "<>")
             .trim();
     }
-    private void logDecision(long guildId, String reason, Message msg) {
+    private void logDecision(String reason, Message msg) {
         if (ConsoleLog.DEBUG) {
             ConsoleLog.debug("Counting",
-                    "guildId=" + guildId + " " + reason
+                    reason
                             + " | author=" + msg.getAuthor().getId()
                             + " name=" + msg.getAuthor().getName()
                             + " content=\"" + msg.getContentRaw() + "\"");
         }
     }
-    public void resyncNow(JDA jda, long guildId, Consumer<ResyncResult> cb) {
-        GuildContext ctx = guilds.get(guildId);
-
-        String channelIdStr = ctx.cfg.countingChannelId;
-        if (channelIdStr == null || channelIdStr.isBlank()) {
-            cb.accept(new ResyncResult(false, -1, 0, 0));
-            return;
-        }
-
-        TextChannel ch;
-        try {
-            long channelId = Long.parseLong(channelIdStr);
-            ch = jda.getTextChannelById(channelId);
-        } catch (Exception e) {
-            ConsoleLog.warn("Resync", "guildId=" + guildId + " invalid countingChannelId=" + channelIdStr);
-            cb.accept(new ResyncResult(false, -1, 0, 0));
-            return;
-        }
-
+    public void resyncNow(JDA jda, Consumer<ResyncResult> cb) {
+        TextChannel ch = jda.getTextChannelById(cfg.countingChannelId);
         if (ch == null) {
-            ConsoleLog.warn("Resync", "guildId=" + guildId + " counting channel not found / not visible.");
+            ConsoleLog.warn("Resync", "counting channel not found / not visible.");
             cb.accept(new ResyncResult(false, -1, 0, 0));
             return;
         }
 
         if (ConsoleLog.DEBUG) {
-            ConsoleLog.debug("Resync", "guildId=" + guildId + " Starting resync (retrievePast=" + RESYNC_HISTORY + ") channelId=" + channelIdStr);
+            ConsoleLog.debug("Resync", "Starting resync (retrievePast=" + RESYNC_HISTORY + ") channelId=" + cfg.countingChannelId);
         }
 
         ch.getHistory().retrievePast(RESYNC_HISTORY).queue(history -> {
@@ -365,62 +292,38 @@ public class CountingListener extends ListenerAdapter {
                     found = p;
                     foundMsg = m;
                     if (ConsoleLog.DEBUG) {
-                        ConsoleLog.debug("Resync", "guildId=" + guildId + " Found last valid: n=" + found.number() + " userId=" + found.authorId() + " msgId=" + foundMsg.getId());
+                        ConsoleLog.debug("Resync", "Found last valid: n=" + found.number() + " userId=" + found.authorId() + " msgId=" + foundMsg.getId());
                     }
                     break;
                 }
             }
 
             if (found == null) {
-                synchronized (ctx.stateStore.lock) {
-                    ctx.stateStore.state().lastNumber = -1;
-                    ctx.stateStore.state().lastUserId = 0;
-                    ctx.stateStore.state().lastMessageId = 0;
-                    ctx.stateStore.markDirty();
+                synchronized (stateStore.lock) {
+                    stateStore.state().lastNumber = -1;
+                    stateStore.state().lastUserId = 0;
+                    stateStore.state().lastMessageId = 0;
+                    stateStore.markDirty();
                 }
-                ConsoleLog.warn("Resync", "guildId=" + guildId + " No valid count found in recent history");
+                ConsoleLog.warn("Resync", "No valid count found in recent history");
                 cb.accept(new ResyncResult(false, -1, 0, 0));
                 return;
             }
 
-            synchronized (ctx.stateStore.lock) {
-                ctx.stateStore.state().lastNumber = found.number();
-                ctx.stateStore.state().lastUserId = found.authorId();
-                ctx.stateStore.state().lastMessageId = foundMsg.getIdLong();
-                ctx.stateStore.markDirty();
+            synchronized (stateStore.lock) {
+                stateStore.state().lastNumber = found.number();
+                stateStore.state().lastUserId = found.authorId();
+                stateStore.state().lastMessageId = foundMsg.getIdLong();
+                stateStore.markDirty();
             }
 
-            goalsRegistry.markDirtyOrCreate(guildId);
+            goals.markDirty();
 
             cb.accept(new ResyncResult(true, found.number(), found.authorId(), foundMsg.getIdLong()));
         }, err -> {
-            ConsoleLog.error("Resync", "guildId=" + guildId + " History fetch failed: " + err.getMessage(), err);
+            ConsoleLog.error("Resync", "History fetch failed: " + err.getMessage(), err);
             cb.accept(new ResyncResult(false, -1, 0, 0));
         });
-    }
-
-    // ----------------------------
-    // Disk discovery (configured guilds)
-    // ----------------------------
-
-    private static List<Long> listGuildDirsOnDisk() {
-        Path base = BotPaths.GUILDS_DIR;
-        if (!Files.isDirectory(base)) return List.of();
-
-        List<Long> out = new ArrayList<>();
-        try (Stream<Path> s = Files.list(base)) {
-            s.filter(Files::isDirectory).forEach(p -> {
-                String name = p.getFileName().toString();
-                try {
-                    out.add(Long.parseLong(name));
-                } catch (Exception ignored) {
-                    // ignore non-numeric folders
-                }
-            });
-        } catch (Exception e) {
-            ConsoleLog.error("Resync", "Failed listing guild dirs: " + e.getMessage(), e);
-        }
-        return out;
     }
 
     public record ResyncResult(boolean found, long number, long userId, long messageId) {}

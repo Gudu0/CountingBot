@@ -6,7 +6,7 @@ import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import org.gudu0.countingbot.counting.StateStore;
-import org.gudu0.countingbot.config.GuildConfig;
+import org.gudu0.countingbot.BotConfig;
 import org.gudu0.countingbot.util.ConsoleLog;
 
 import java.util.concurrent.*;
@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 @SuppressWarnings("unused")
 public class GoalsService {
-    private final GuildConfig cfg;
+    private final BotConfig cfg;
     private final GoalsStore goalsStore;
     private final StateStore stateStore;
 
@@ -27,7 +27,7 @@ public class GoalsService {
     @SuppressWarnings("FieldCanBeLocal")
     private final long updatePeriodSeconds = 15;
 
-    public GoalsService(GuildConfig cfg, GoalsStore goalsStore, StateStore stateStore) {
+    public GoalsService(BotConfig cfg, GoalsStore goalsStore, StateStore stateStore) {
         this.cfg = cfg;
         this.goalsStore = goalsStore;
         this.stateStore = stateStore;
@@ -124,10 +124,12 @@ public class GoalsService {
     }
 
     private void renderTo(Message msg, GoalState gs) {
+        // Clear the flag before reading, so a change that lands during the edit gets its own edit.
+        boolean wasDirty = dirty.getAndSet(false);
         long lastNumber = stateStore.state().lastNumber;
 
         // De-dupe: don’t edit if nothing meaningful changed.
-        if (gs.lastRenderedNumber == lastNumber && !dirty.get()) return;
+        if (gs.lastRenderedNumber == lastNumber && !wasDirty) return;
 
         // If active goal, but bad target, treat as inactive.
         if (gs.active && gs.target <= 0) gs.active = false;
@@ -136,12 +138,14 @@ public class GoalsService {
                 ok -> {
                     gs.lastRenderedNumber = lastNumber;
                     goalsStore.markDirty();
-                    dirty.set(false);
                     if (ConsoleLog.DEBUG) {
                         ConsoleLog.debug("Goals", "Edited goal message id=" + msg.getId() + " lastNumber=" + lastNumber);
                     }
                 },
-                err -> ConsoleLog.error("Goals","Failed to edit goals message.")
+                err -> {
+                    dirty.set(true); // retry on the next tick
+                    ConsoleLog.error("Goals","Failed to edit goals message.");
+                }
         );
     }
 

@@ -2,17 +2,15 @@ package org.gudu0.countingbot.achievements;
 
 @SuppressWarnings({"ClassCanBeRecord", "unused"})
 public class AchievementContext {
-    public final long guildId;
     public final long userId;
     public final long nowMillis;
 
     public final CountingSnapshot counting;
     public final UserStatsSnapshot stats;
 
-    public AchievementContext(long guildId, long userId, long nowMillis,
+    public AchievementContext(long userId, long nowMillis,
                               CountingSnapshot counting,
                               UserStatsSnapshot stats) {
-        this.guildId = guildId;
         this.userId = userId;
         this.nowMillis = nowMillis;
         this.counting = counting;

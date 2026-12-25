@@ -3,8 +3,7 @@ package org.gudu0.countingbot.commands;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import org.gudu0.countingbot.counting.CountingState;
-import org.gudu0.countingbot.guild.GuildContext;
-import org.gudu0.countingbot.guild.GuildManager;
+import org.gudu0.countingbot.counting.StateStore;
 import org.gudu0.countingbot.stats.StatsStore;
 import org.gudu0.countingbot.stats.UserStats;
 
@@ -13,16 +12,16 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Global leaderboard for user stats (fame/shame), plus guild-scoped streak summary.
+ * Leaderboard for user stats (fame/shame), plus the channel streak.
  */
 public class LeaderboardListener extends ListenerAdapter {
 
     private final StatsStore stats;
-    private final GuildManager guilds;
+    private final StateStore stateStore;
 
-    public LeaderboardListener(StatsStore stats, GuildManager guilds) {
+    public LeaderboardListener(StatsStore stats, StateStore stateStore) {
         this.stats = stats;
-        this.guilds = guilds;
+        this.stateStore = stateStore;
     }
 
     @Override
@@ -34,33 +33,30 @@ public class LeaderboardListener extends ListenerAdapter {
             return;
         }
 
-        long guildId = event.getGuild().getIdLong();
-
-        // Guild streak snapshot (per guild)
+        // Channel streak snapshot
         long last;
         long streak;
         long best;
-        GuildContext ctx = guilds.get(guildId);
-        synchronized (ctx.stateStore.lock) {
-            CountingState s = ctx.stateStore.state();
+        synchronized (stateStore.lock) {
+            CountingState s = stateStore.state();
             last = s.lastNumber;
             streak = s.globalStreakCurrent;
             best = s.globalStreakBest;
         }
 
-        // Global leaderboards (across all guilds)
+        // Leaderboards
         List<Map.Entry<Long, UserStats>> entries;
         synchronized (stats.lock) {
             entries = List.copyOf(stats.data().users.entrySet());
         }
 
-        // Top 10 fame (global)
+        // Top 10 fame
         List<Map.Entry<Long, UserStats>> topFame = entries.stream()
                 .sorted(Comparator.comparingLong((Map.Entry<Long, UserStats> e) -> e.getValue().correct).reversed())
                 .limit(10)
                 .toList();
 
-        // Top 10 shame (global)
+        // Top 10 shame
         List<Map.Entry<Long, UserStats>> topShame = entries.stream()
                 .sorted(Comparator.comparingLong((Map.Entry<Long, UserStats> e) -> e.getValue().incorrect).reversed())
                 .limit(10)

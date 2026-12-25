@@ -2,14 +2,9 @@ package org.gudu0.countingbot.commands;
 
 import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Guild;
-import net.dv8tion.jda.api.entities.channel.Channel;
-import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
-import net.dv8tion.jda.api.entities.channel.middleman.StandardGuildMessageChannel;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
-import org.gudu0.countingbot.SafetyChecks;
-import org.gudu0.countingbot.guild.GuildContext;
-import org.gudu0.countingbot.guild.GuildManager;
+import org.gudu0.countingbot.BotConfig;
 import org.gudu0.countingbot.util.ConsoleLog;
 
 import java.util.Objects;
@@ -17,15 +12,14 @@ import java.util.Objects;
 /**
  * /setup ...
  * <p>
- * Multi-guild setup: edits data/guilds/<guildId>/config.json and immediately
- * re-runs SafetyChecks so enforceDelete updates without a restart.
+ * Changes the settings in config.json. They take effect without a restart.
  */
 public class SetupListener extends ListenerAdapter {
 
-    private final GuildManager guilds;
+    private final BotConfig cfg;
 
-    public SetupListener(GuildManager guilds) {
-        this.guilds = guilds;
+    public SetupListener(BotConfig cfg) {
+        this.cfg = cfg;
     }
 
     @Override
@@ -49,47 +43,21 @@ public class SetupListener extends ListenerAdapter {
         if (!isAdmin) {
             event.reply("You don't have permission to use /setup.")
                     .setEphemeral(true).queue();
-            ConsoleLog.warn("Setup", "Denied (missing perms) userId=" + event.getUser().getId()
-                    + " guildId=" + event.getGuild().getId());
+            ConsoleLog.warn("Setup", "Denied (missing perms) userId=" + event.getUser().getId());
             return;
         }
 
-        long guildId = event.getGuild().getIdLong();
-        GuildContext ctx = guilds.get(guildId); // ensures folder + loads config/stores
-
         String sub = event.getSubcommandName();
         if (sub == null) {
-            event.reply("Missing subcommand. Use /setup status or /setup setcountingchannel ...")
+            event.reply("Missing subcommand. Use /setup status or /setup setdelay ...")
                     .setEphemeral(true).queue();
             return;
         }
 
         switch (sub) {
             case "status" -> {
-                String msg = buildStatus(event.getGuild(), ctx);
+                String msg = buildStatus(event.getGuild());
                 event.reply(msg).setEphemeral(true).queue();
-            }
-
-            case "setcountingchannel" -> {
-                Channel ch = Objects.requireNonNull(event.getOption("channel")).getAsChannel();
-
-                // Only allow real guild message channels (TextChannel or other StandardGuildMessageChannel)
-                if (!(ch instanceof StandardGuildMessageChannel)) {
-                    event.reply("Please choose a normal text channel (not a voice/category).")
-                            .setEphemeral(true).queue();
-                    return;
-                }
-
-                ctx.cfg.countingChannelId = ch.getId();
-                saveGuildConfig(ctx, "setcountingchannel", "countingChannelId=" + ctx.cfg.countingChannelId);
-
-                // Safety checks now that we have a counting channel
-                SafetyChecks.runForGuild(event.getJDA(), ctx);
-
-                event.reply("Counting channel set to <#" + ctx.cfg.countingChannelId + ">.\n"
-                                + "enforceDelete=" + ctx.cfg.enforceDelete
-                                + " (auto-disabled if unsafe)")
-                        .setEphemeral(true).queue();
             }
 
             case "setdelay" -> {
@@ -100,23 +68,23 @@ public class SetupListener extends ListenerAdapter {
                     return;
                 }
 
-                ctx.cfg.countingDelaySeconds = (int) seconds;
-                saveGuildConfig(ctx, "setdelay", "countingDelaySeconds=" + ctx.cfg.countingDelaySeconds);
+                cfg.settings.countingDelaySeconds = (int) seconds;
+                saveConfig("setdelay", "countingDelaySeconds=" + cfg.settings.countingDelaySeconds);
 
-                event.reply("Cooldown delay set to " + ctx.cfg.countingDelaySeconds + " seconds.")
+                event.reply("Cooldown delay set to " + cfg.settings.countingDelaySeconds + " seconds.")
                         .setEphemeral(true).queue();
             }
 
             case "setenforcedelete" -> {
                 boolean enabled = Objects.requireNonNull(event.getOption("enabled")).getAsBoolean();
-                ctx.cfg.enforceDelete = enabled;
-                saveGuildConfig(ctx, "setenforcedelete", "enforceDelete=" + ctx.cfg.enforceDelete);
+                cfg.settings.enforceDelete = enabled;
+                saveConfig("setenforcedelete", "enforceDelete=" + cfg.settings.enforceDelete);
 
-                // If they tried enabling, SafetyChecks may flip it back off and persist it.
-                SafetyChecks.runForGuild(event.getJDA(), ctx);
+                // If they tried enabling, cfg.check may flip it back off and persist it.
+                cfg.check(event.getJDA());
 
-                event.reply("enforceDelete is now " + ctx.cfg.enforceDelete
-                                + (enabled && !ctx.cfg.enforceDelete ? " (auto-disabled: missing perms or invalid channel)" : ""))
+                event.reply("enforceDelete is now " + cfg.settings.enforceDelete
+                                + (enabled && !cfg.settings.enforceDelete ? " (auto-disabled: missing perms or invalid channel)" : ""))
                         .setEphemeral(true).queue();
 
             }
@@ -124,28 +92,10 @@ public class SetupListener extends ListenerAdapter {
             case "setenablelogs" -> {
                 boolean enabled = Objects.requireNonNull(event.getOption("enabled")).getAsBoolean();
 
-                ctx.cfg.enableLogs = enabled;
-                saveGuildConfig(ctx, "setenablelogs", "enableLogs=" + ctx.cfg.enableLogs);
+                cfg.settings.enableLogs = enabled;
+                saveConfig("setenablelogs", "enableLogs=" + cfg.settings.enableLogs);
 
-                event.reply("enableLogs set to " + ctx.cfg.enableLogs + ".")
-                        .setEphemeral(true).queue();
-            }
-
-            case "setlogthread" -> {
-                Channel ch = Objects.requireNonNull(event.getOption("channel")).getAsChannel();
-
-                // We accept ThreadChannel OR TextChannel OR any MessageChannel type JDA exposes.
-                // Easiest safe check: can it be treated as a MessageChannel?
-                if (!(ch instanceof MessageChannel)) {
-                    event.reply("Please choose a thread or a text channel.")
-                            .setEphemeral(true).queue();
-                    return;
-                }
-
-                ctx.cfg.logThreadId = ch.getId();
-                saveGuildConfig(ctx, "setlogthread", "logThreadId=" + ctx.cfg.logThreadId);
-
-                event.reply("Log channel/thread set to <#" + ctx.cfg.logThreadId + ">.")
+                event.reply("enableLogs set to " + cfg.settings.enableLogs + ".")
                         .setEphemeral(true).queue();
             }
 
@@ -153,32 +103,24 @@ public class SetupListener extends ListenerAdapter {
         }
     }
 
-    private static void saveGuildConfig(GuildContext ctx, String action, String detail) {
+    private void saveConfig(String action, String detail) {
         try {
-            ctx.configStore.save();
-            ConsoleLog.info("Setup", "Saved guild config: guildId=" + ctx.guildId + " action=" + action + " " + detail);
+            cfg.save();
+            ConsoleLog.info("Setup", "Saved config: action=" + action + " " + detail);
         } catch (Exception e) {
-            ConsoleLog.error("Setup", "Failed saving guild config guildId=" + ctx.guildId + ": " + e.getMessage(), e);
+            ConsoleLog.error("Setup", "Failed saving config: " + e.getMessage(), e);
         }
     }
 
-    private static String buildStatus(Guild g, GuildContext ctx) {
-        String counting = (ctx.cfg.countingChannelId == null || ctx.cfg.countingChannelId.isBlank())
-                ? "_not set_"
-                : "<#" + ctx.cfg.countingChannelId + ">";
-
-        String logCh = (ctx.cfg.logThreadId == null || ctx.cfg.logThreadId.isBlank())
-                ? "_not set_"
-                : "<#" + ctx.cfg.logThreadId + ">";
-
+    private String buildStatus(Guild g) {
         return "**Setup Status — " + g.getName() + "**\n"
-                + "- countingChannel: " + counting + "\n"
-                + "- delaySeconds: " + ctx.cfg.countingDelaySeconds + "\n"
-                + "- enforceDelete (config): " + ctx.cfg.enforceDelete + "\n"
-                + "- enableLogs: " + ctx.cfg.enableLogs + "\n"
-                + "- logChannel/thread: " + logCh + "\n"
+                + "- countingChannel: <#" + cfg.countingChannelId + ">\n"
+                + "- delaySeconds: " + cfg.settings.countingDelaySeconds + "\n"
+                + "- enforceDelete (config): " + cfg.settings.enforceDelete + "\n"
+                + "- enableLogs: " + cfg.settings.enableLogs + "\n"
+                + "- logChannel/thread: <#" + cfg.logThreadId + ">\n"
                 + "\n"
-                + "_Tip: run `/setup setcountingchannel` first, then `/setup setenforcedelete true`._";
+                + "_Tip: run `/setup setenforcedelete true` to delete invalid counts._";
     }
 
     private static void logCommand(SlashCommandInteractionEvent event) {

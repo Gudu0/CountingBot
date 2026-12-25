@@ -89,7 +89,6 @@ public class AchievementsCommandListener extends ListenerAdapter implements Comm
         if (requireGuild(event) == null) return;
         if (!requireAdmin(event)) return;
 
-        long guildId = Objects.requireNonNull(event.getGuild()).getIdLong();
         long targetUserId = Objects.requireNonNull(event.getOption("user")).getAsUser().getIdLong();
         String achievementId = Objects.requireNonNull(event.getOption("achievement")).getAsString().trim();
 
@@ -100,7 +99,7 @@ public class AchievementsCommandListener extends ListenerAdapter implements Comm
         String title = def != null ? def.title : achievementId;
 
         AchievementGrantResult result = achievements.unlockById(
-                guildId, targetUserId, achievementId, event.getUser().getIdLong());
+                targetUserId, achievementId, event.getUser().getIdLong());
 
         switch (result) {
             case GRANTED -> {
@@ -108,8 +107,7 @@ public class AchievementsCommandListener extends ListenerAdapter implements Comm
                         .setEphemeral(true).queue();
                 ConsoleLog.info("Achievements", "Admin grant: id=" + achievementId
                         + " to userId=" + targetUserId
-                        + " by adminId=" + event.getUser().getId()
-                        + " guildId=" + guildId);
+                        + " by adminId=" + event.getUser().getId());
             }
             case ALREADY_UNLOCKED -> event.reply("<@" + targetUserId + "> already has **" + title + "**.")
                     .setEphemeral(true).queue();

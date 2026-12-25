@@ -4,10 +4,8 @@ import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
-import org.gudu0.countingbot.goals.GuildGoalsServiceRegistry;
+import org.gudu0.countingbot.BotConfig;
 import org.gudu0.countingbot.goals.GoalsService;
-import org.gudu0.countingbot.guild.GuildContext;
-import org.gudu0.countingbot.guild.GuildManager;
 import org.gudu0.countingbot.util.ConsoleLog;
 
 import java.time.LocalDate;
@@ -18,17 +16,15 @@ import java.util.Objects;
 
 /**
  * /goal set|clear|view
- * <p>
- * Multi-guild: routes to GoalsService for the calling guild (data/guilds/<guildId>/goals.json).
  */
 public class GoalCommandListener extends ListenerAdapter implements CommandGuards {
 
-    private final GuildManager guilds;
-    private final GuildGoalsServiceRegistry goalsRegistry;
+    private final BotConfig cfg;
+    private final GoalsService goals;
 
-    public GoalCommandListener(GuildManager guilds, GuildGoalsServiceRegistry goalsRegistry) {
-        this.guilds = guilds;
-        this.goalsRegistry = goalsRegistry;
+    public GoalCommandListener(BotConfig cfg, GoalsService goals) {
+        this.cfg = cfg;
+        this.goals = goals;
     }
 
     @Override
@@ -47,9 +43,6 @@ public class GoalCommandListener extends ListenerAdapter implements CommandGuard
 
         if (requireGuild(event) == null) return;
 
-        long guildId = Objects.requireNonNull(event.getGuild()).getIdLong();
-        GuildContext ctx = guilds.get(guildId);
-
         String sub = event.getSubcommandName();
         if (sub == null) {
             event.reply("Missing subcommand. Use /goal set|clear|view")
@@ -63,17 +56,9 @@ public class GoalCommandListener extends ListenerAdapter implements CommandGuard
             return;
         }
 
-        // Counting channel must be configured
-        String chanId = ctx.cfg.countingChannelId;
-        if (chanId == null || chanId.isEmpty()) {
-            event.reply("Your counting channel is not set. Re-set it with `/setup setcountingchannel`.")
-                    .setEphemeral(true).queue();
-            return;
-        }
-
-        TextChannel channel = event.getJDA().getTextChannelById(chanId);
+        TextChannel channel = event.getJDA().getTextChannelById(cfg.countingChannelId);
         if (channel == null) {
-            event.reply("Your counting channel is invalid or missing. Re-set it with `/setup setcountingchannel`.")
+            event.reply("I can't find the counting channel <#" + cfg.countingChannelId + ">. Check that it exists and I can see it.")
                     .setEphemeral(true).queue();
             return;
         }
@@ -83,12 +68,9 @@ public class GoalCommandListener extends ListenerAdapter implements CommandGuard
                 Permission.VIEW_CHANNEL,
                 Permission.MESSAGE_SEND,
                 Permission.MESSAGE_EMBED_LINKS)) {
-            ConsoleLog.warn("GoalCommand", "Bot missing perms in #" + channel.getName() + " guildId=" + guildId);
+            ConsoleLog.warn("GoalCommand", "Bot missing perms in #" + channel.getName());
             return;
         }
-
-        // Safe to create/use the goals service now
-        GoalsService goals = goalsRegistry.getOrCreate(guildId);
 
         switch (sub) {
             case "set" -> {
@@ -113,13 +95,13 @@ public class GoalCommandListener extends ListenerAdapter implements CommandGuard
                                 err -> ConsoleLog.error("GoalCommand", "Set Failed"));
 
                 if (ConsoleLog.DEBUG) {
-                    ConsoleLog.debug("Goal - Set", "guildId=" + guildId + " target=" + target + " deadlineMs=" + deadlineMs);
+                    ConsoleLog.debug("Goal - Set", "target=" + target + " deadlineMs=" + deadlineMs);
                 }
             }
             case "clear" -> {
                 goals.clearGoal();
                 event.reply("Goal cleared.").setEphemeral(true).queue();
-                ConsoleLog.warn("Goal - Clear", "guildId=" + guildId + " cleared goal");
+                ConsoleLog.warn("Goal - Clear", "Cleared goal");
             }
             case "view" -> event.replyEmbeds(goals.buildGoalEmbed()).setEphemeral(true).queue();
             default -> event.reply("Unknown subcommand: " + sub).setEphemeral(true).queue();

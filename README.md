@@ -2,7 +2,7 @@
 
 A **strict, deletion-only Discord counting bot** designed to run quietly in counting channels while enforcing rules automatically.
 
-The bot supports **multiple servers at once**, stores **per-server counting state**, and keeps **global stats and achievements** across all servers it’s in.
+The bot runs in **one server**. The server, counting channel and log thread are set in `BotConfig.java`, with one profile for the real server and one for a test server.
 
 There is **no bot chatter in the counting channel*** — invalid messages are simply deleted.
 ###### \* The bot does send a one-time message to pin the goal embed. This should only happen once, and the bot edits this one message when needed.
@@ -11,22 +11,22 @@ There is **no bot chatter in the counting channel*** — invalid messages are si
 
 ## What This Bot Does
 
-- Enforces a **counting game** in a single channel per server
+- Enforces a **counting game** in a single channel
 - Deletes invalid messages
 - Tracks:
   - current number
   - streaks
-  - user stats (globally)
+  - user stats
   - achievements
 - Supports **goals** with a single edited embed
-- Can be fully configured **while running** via slash commands
+- Delay, deletion and logging can be changed **while running** via slash commands
 - Automatically disables deletion if permissions are missing (fails safe)
 
 ---
 
 ## Counting Rules
 
-In the configured counting channel:
+In the counting channel:
 
 ### Message Format
 - Must be **digits only** (commas allowed in proper places)
@@ -43,7 +43,7 @@ In the configured counting channel:
 - **Valid count**
   - Advances the number
   - Updates streaks
-  - Updates global user stats
+  - Updates user stats
   - Triggers achievements
 - **Invalid count**
   - Message is deleted (if enforcement is enabled)
@@ -67,12 +67,14 @@ Invite the bot with these permissions:
 
 ---
 
-### 2. Configure the Server
-All setup is done via `/setup` commands.
+### 2. Set the IDs
+Put the server, counting channel and log thread IDs in `BotConfig.java`, then build with `gradlew shadowJar`.
 
-#### Set the counting channel
-`/setup setcountingchannel`
+The bot reads its token from `DISCORD_TOKEN`. Set `BOT_ENV=test` to use the test profile and the `data-test/` folder; leave it unset for the real server.
 
+---
+
+### 3. Adjust Settings
 
 #### Set the delay between valid counts (seconds)
 `/setup setdelay <seconds>`
@@ -101,13 +103,13 @@ All commands are **ephemeral** (only visible to the user).
 ### General
 - `/ping` — check bot status
 - `/stats [user]` — view counting stats
-- `/leaderboard` — top counters (global)
+- `/leaderboard` — top counters
 - `/achievements [user]` — unlocked achievements
 
 ### Counting
 - `/resync` — re-scan the counting channel and rebuild state
 
-### Goals (per server)
+### Goals
 - `/goal set <number>` — set a counting goal
 - `/goal clear` — remove the current goal
 - `/goal view` — view the active goal
@@ -116,20 +118,6 @@ Goals are displayed using **one embed message**, which is edited instead of repo
 
 ### Suggestions
 - `/suggest <text>` — submit a suggestion to me!
-
----
-
-## Multi-Server Support
-
-- Each server has its **own**:
-  - counting channel
-  - delay
-  - enforcement settings
-  - counting state
-  - goal state
-- Stats and achievements are **global across all servers**
-
-The bot can be added to new servers **while running** and configured immediately.
 
 ---
 
@@ -150,7 +138,6 @@ This prevents accidental mass deletion.
 
 ## Status
 
-- Multi-server ready
 - Safe by default
 - Designed for quiet, strict counting
 - Actively maintained

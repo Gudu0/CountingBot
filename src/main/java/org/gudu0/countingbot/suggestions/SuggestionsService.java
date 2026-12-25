@@ -2,17 +2,15 @@ package org.gudu0.countingbot.suggestions;
 
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.User;
-import org.gudu0.countingbot.config.GlobalConfig;
+import org.gudu0.countingbot.BotConfig;
 import org.gudu0.countingbot.util.ConsoleLog;
 
 public class SuggestionsService {
-    private final GlobalConfig cfg;
     private final SuggestionsStore store;
 
     private volatile JDA jda;
 
-    public SuggestionsService(GlobalConfig cfg, SuggestionsStore store) {
-        this.cfg = cfg;
+    public SuggestionsService(SuggestionsStore store) {
         this.store = store;
     }
 
@@ -42,10 +40,7 @@ public class SuggestionsService {
         JDA j = this.jda;
         if (j == null) return;
 
-        long ownerId = parseId(cfg.suggestionsNotifyUserId);
-        if (ownerId == 0) return;
-
-        j.retrieveUserById(ownerId).queue(
+        j.retrieveUserById(BotConfig.OWNER_ID).queue(
                 user -> sendDm(user, e),
                 err -> System.err.println("Failed to retrieve notify user: " + err.getMessage())
         );
@@ -66,13 +61,5 @@ public class SuggestionsService {
                 ),
                 err -> System.err.println("Open DM failed: " + err.getMessage())
         );
-    }
-
-    private static long parseId(String s) {
-        if (s == null) return 0;
-        s = s.trim();
-        if (s.isEmpty()) return 0;
-        try { return Long.parseLong(s); }
-        catch (NumberFormatException e) { return 0; }
     }
 }

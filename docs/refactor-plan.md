@@ -556,6 +556,11 @@ live on the test server. The owner also removed the suggestion thread posting an
    mentions it.
 7. Switch the Phase 0 guild filter's `ALLOWED_GUILD_ID` to `BotConfig.active().guildId`.
 
+**Status 2026-12-24:** code done, 53 → 45 files. A scripted run of 1,500 events through the Phase 1 and
+Phase 2 jars, on copies of the prod data, gave identical deletes, logs and saved files. Slash commands were not covered. Not
+yet run on Discord. One addition: `GoalsService.renderTo` clears its dirty flag before reading the
+count, so a resync that finishes during the boot edit isn't missed. The rest of D14 stays in Phase 5.
+
 **What breaks or needs cleanup as a result:**
 - **The removed `/setup` subcommands disappear from Discord** when commands re-register at boot.
   That is intended.

@@ -9,7 +9,7 @@ import net.dv8tion.jda.api.events.session.SessionResumeEvent;
 import net.dv8tion.jda.api.exceptions.ErrorResponseException;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import net.dv8tion.jda.api.requests.ErrorResponse;
-import org.gudu0.countingbot.config.GlobalConfig;
+import org.gudu0.countingbot.BotConfig;
 import org.gudu0.countingbot.util.ConsoleLog;
 import org.jetbrains.annotations.NotNull;
 
@@ -23,7 +23,7 @@ import static org.gudu0.countingbot.logging.LogService.ZONE;
 
 public class DisconnectDailyReporter extends ListenerAdapter {
 
-    private final GlobalConfig cfg;
+    private final BotConfig cfg;
     private final DisconnectStore store;
 
     // Debounce: only count once per disconnect cycle
@@ -41,7 +41,7 @@ public class DisconnectDailyReporter extends ListenerAdapter {
 
     private volatile JDA jda;
 
-    public DisconnectDailyReporter(GlobalConfig cfg, DisconnectStore store) {
+    public DisconnectDailyReporter(BotConfig cfg, DisconnectStore store) {
         this.cfg = cfg;
         this.store = store;
     }
@@ -110,11 +110,10 @@ public class DisconnectDailyReporter extends ListenerAdapter {
 
     private MessageChannel resolveChannel() {
         if (jda == null) return null;
-        if (cfg.disconnectThreadId == null || cfg.disconnectThreadId.isBlank()) return null;
 
-        MessageChannel ch = jda.getChannelById(MessageChannel.class, cfg.disconnectThreadId);
+        MessageChannel ch = jda.getChannelById(MessageChannel.class, cfg.logThreadId);
         if (ch == null) {
-            ConsoleLog.warn("DisconnectReport", "disconnectThreadId not found: " + cfg.disconnectThreadId);
+            ConsoleLog.warn("DisconnectReport", "logThreadId not found: " + cfg.logThreadId);
         }
         return ch;
     }
@@ -129,7 +128,6 @@ public class DisconnectDailyReporter extends ListenerAdapter {
 
     private synchronized void ensureTodayMessage() {
         if (jda == null) return;
-        if (cfg.disconnectThreadId == null || cfg.disconnectThreadId.isBlank()) return;
 
         String todayKey = LocalDate.now(zone).format(DAY_KEY);
         DisconnectDailyState st = store.state();

@@ -15,88 +15,73 @@ import net.dv8tion.jda.api.requests.GatewayIntent;
 import org.gudu0.countingbot.achievements.AchievementsService;
 import org.gudu0.countingbot.achievements.AchievementsStore;
 import org.gudu0.countingbot.commands.*;
-import org.gudu0.countingbot.config.GlobalConfig;
-import org.gudu0.countingbot.config.TypedConfigStore;
 import org.gudu0.countingbot.counting.CountingListener;
+import org.gudu0.countingbot.counting.StateStore;
 import org.gudu0.countingbot.disconnects.DisconnectDailyReporter;
 import org.gudu0.countingbot.disconnects.DisconnectStore;
-import org.gudu0.countingbot.goals.GuildGoalsServiceRegistry;
-import org.gudu0.countingbot.guild.GuildContext;
-import org.gudu0.countingbot.guild.GuildJoinListener;
-import org.gudu0.countingbot.guild.GuildManager;
+import org.gudu0.countingbot.goals.GoalsService;
+import org.gudu0.countingbot.goals.GoalsStore;
 import org.gudu0.countingbot.logging.LogService;
 import org.gudu0.countingbot.stats.StatsStore;
 import org.gudu0.countingbot.suggestions.SuggestionsService;
 import org.gudu0.countingbot.suggestions.SuggestionsStore;
-import org.gudu0.countingbot.util.BotPaths;
 import org.gudu0.countingbot.util.ConsoleLog;
-import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
 
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Instant;
 
 public class Main {
-    private static final long PROD_GUILD_ID = 712304553931833385L;
-    private static final long TEST_GUILD_ID = 1428165470766366733L;
-
-    /** The only server this process reacts to. Prod and test runs use separate bots. */
-    private static final long ALLOWED_GUILD_ID = BotPaths.TEST ? TEST_GUILD_ID : PROD_GUILD_ID;
-
     public static JDA jda;
     public static void main(String[] args) throws Exception {
-        ConsoleLog.info("Main", "Starting Bot (env=" + (BotPaths.TEST ? "test" : "prod") + " data=" + BotPaths.DATA + " guildId=" + ALLOWED_GUILD_ID + ")");
-        BotPaths.ensureBaseDirs();
+        BotConfig cfg = BotConfig.active();
+        ConsoleLog.info("Main", "Starting Bot (env=" + cfg.env + " data=" + cfg.dataDir + " guildId=" + cfg.guildId + ")");
+        cfg.ensureDirs();
 
         // 1) Token (env)
         String token = reqEnv("DISCORD_TOKEN");
 
-        // 3) Load global config (data/global/config.json)
-        GlobalConfig globalCfg = loadOrCreateGlobalConfig();
-        if (ConsoleLog.DEBUG) {
-            ConsoleLog.debug("Main", "GlobalConfig: disconnectThreadId=" + safe(globalCfg.disconnectThreadId)
-                    + " suggestionsNotifyUserId=" + safe(globalCfg.suggestionsNotifyUserId));
-        }
-        // 4) Global stores live in data/global/
-        if (ConsoleLog.DEBUG) {
-            ConsoleLog.debug("Main", "Initializing GLOBAL stores (data/global/*) ...");
-        }
-        StatsStore statsStore = new StatsStore(BotPaths.GLOBAL_DIR.resolve("stats.json"));
-        statsStore.startAutoFlush(10);
-        SuggestionsStore suggestionsStore = new SuggestionsStore(BotPaths.GLOBAL_DIR.resolve("suggestions.json"));
-        suggestionsStore.startAutoFlush(10);
-        AchievementsStore achievementsStore = new AchievementsStore(BotPaths.GLOBAL_DIR.resolve("achievements.json"));
-        achievementsStore.startAutoFlush(10);
-        DisconnectStore disconnectStore = new DisconnectStore(BotPaths.GLOBAL_DIR.resolve("disconnects.json"));
-        disconnectStore.startAutoFlush(30);
-        // 5) Multi-guild router
-        GuildManager guilds = new GuildManager();
-        // 6) Services (guild-aware where needed)
-        LogService logs = new LogService(guilds);
-        GuildGoalsServiceRegistry goalsRegistry = new GuildGoalsServiceRegistry(guilds);
-        SuggestionsService suggestionsService = new SuggestionsService(globalCfg, suggestionsStore);
-        AchievementsService achievementsService = new AchievementsService(achievementsStore, guilds, statsStore, logs);
-        CountingListener countingListener = new CountingListener(guilds, statsStore, logs, goalsRegistry, achievementsService);
-        DisconnectDailyReporter disconnectReporter = new DisconnectDailyReporter(globalCfg, disconnectStore);
+        // 2) Settings (delay, enforceDelete, enableLogs)
+        cfg.load();
 
-        // 7) Build JDA
+        // 3) Stores
+        StatsStore statsStore = new StatsStore(cfg.globalFile("stats.json"));
+        statsStore.startAutoFlush(10);
+        SuggestionsStore suggestionsStore = new SuggestionsStore(cfg.globalFile("suggestions.json"));
+        suggestionsStore.startAutoFlush(10);
+        AchievementsStore achievementsStore = new AchievementsStore(cfg.globalFile("achievements.json"));
+        achievementsStore.startAutoFlush(10);
+        DisconnectStore disconnectStore = new DisconnectStore(cfg.globalFile("disconnects.json"));
+        disconnectStore.startAutoFlush(30);
+        StateStore stateStore = new StateStore(cfg.guildFile("state.json"));
+        stateStore.startAutoFlush(5);
+        GoalsStore goalsStore = new GoalsStore(cfg.guildFile("goals.json"));
+        goalsStore.startAutoFlush(10);
+
+        // 4) Services
+        LogService logs = new LogService(cfg);
+        GoalsService goals = new GoalsService(cfg, goalsStore, stateStore);
+        SuggestionsService suggestionsService = new SuggestionsService(suggestionsStore);
+        AchievementsService achievementsService = new AchievementsService(achievementsStore, stateStore, statsStore, logs);
+        CountingListener countingListener = new CountingListener(cfg, stateStore, goalsStore, statsStore, logs, goals, achievementsService);
+        DisconnectDailyReporter disconnectReporter = new DisconnectDailyReporter(cfg, disconnectStore);
+
+        // 5) Build JDA
         ConsoleLog.info("Main", "Building JDA (MESSAGE_CONTENT enabled)");
         jda = JDABuilder.createDefault(token)
                 .enableIntents(GatewayIntent.MESSAGE_CONTENT)
-                .setEventManager(new SingleGuildEventManager(ALLOWED_GUILD_ID))
+                .setEventManager(new SingleGuildEventManager(cfg.guildId))
                 .addEventListeners(
-                        // Commands (now routed per guild where needed)
+                        // Commands
                         new PingListener(),
                         new StatsListener(statsStore),
-                        new LeaderboardListener(statsStore, guilds),
-                        new CountDelayListener(guilds),
+                        new LeaderboardListener(statsStore, stateStore),
+                        new CountDelayListener(cfg),
                         new ResyncListener(countingListener),
-                        new GoalCommandListener(guilds, goalsRegistry),
+                        new GoalCommandListener(cfg, goals),
                         new SuggestCommandListener(suggestionsService),
                         new AchievementsCommandListener(achievementsService),
-                        new SetupListener(guilds),
-                        new GuildJoinListener(guilds, (j, guild) -> registerGuildCommandsOne(guild)),
+                        new SetupListener(cfg),
                         // Core listeners
                         countingListener,
                         disconnectReporter
@@ -104,63 +89,41 @@ public class Main {
                 .build();
 
         jda.awaitReady();
-        Runtime.getRuntime().addShutdownHook(new Thread(Main::writeShutdownMarker));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> writeShutdownMarker(cfg)));
 
         ConsoleLog.info("Main", "JDA ready as " + jda.getSelfUser().getName());
 
-        // 8) Attach services that need JDA
+        // 6) Attach services that need JDA
         if (ConsoleLog.DEBUG) {
             ConsoleLog.debug("Main", "Attaching services");
         }
         logs.attach(jda);
-        goalsRegistry.attach(jda);
+        goals.attach(jda);
         suggestionsService.attach(jda);
 
-        // 9) Safety checks (will disable enforceDelete if perms missing)
+        // 7) Safety checks (will disable enforceDelete if perms missing)
         if (ConsoleLog.DEBUG) {
             ConsoleLog.debug("Main", "Running safety checks");
         }
-        Guild guild = jda.getGuildById(ALLOWED_GUILD_ID);
+        Guild guild = jda.getGuildById(cfg.guildId);
         if (guild == null) {
-            ConsoleLog.error("Main", "Bot is not in guildId=" + ALLOWED_GUILD_ID + "; nothing to do there.");
+            ConsoleLog.error("Main", "Bot is not in guildId=" + cfg.guildId + "; nothing to do there.");
         } else {
-            GuildContext ctx = guilds.get(ALLOWED_GUILD_ID);
-            SafetyChecks.runForGuild(jda, ctx);
+            cfg.check(jda);
 
-            // 10) Register commands (guild-scoped, only in the allowed guild)
-            registerGuildCommandsOne(guild);
+            // 8) Register commands (only in this server)
+            registerCommands(guild);
         }
 
         ConsoleLog.info("Main", "Startup complete");
         logs.logGlobal("Bot Startup Completed Successfully.");
     }
 
-
-    private static GlobalConfig loadOrCreateGlobalConfig() {
-        try {
-            Path p = BotPaths.GLOBAL_DIR.resolve("config.json");
-            boolean existed = Files.exists(p);
-
-            TypedConfigStore<GlobalConfig> s = new TypedConfigStore<>(p, GlobalConfig.class, GlobalConfig::new);
-
-            // TypedConfigStore loads defaults but DOES NOT write by itself.
-            if (!existed) {
-                ConsoleLog.warn("Main", "Global config missing; creating default at " + p);
-                s.save();
-            }
-
-            return s.cfg();
-        } catch (Exception e) {
-            ConsoleLog.error("Main", "Failed to load GlobalConfig; using defaults. " + e.getMessage(), e);
-            return new GlobalConfig();
-        }
-    }
-
     // ----------------------------
     // Commands registration
     // ----------------------------
 
-    private static void registerGuildCommandsOne(@NotNull Guild g) {
+    private static void registerCommands(@NotNull Guild g) {
         g.updateCommands()
                 .addCommands(
                         Commands.slash("ping", "Replies with pong"),
@@ -191,16 +154,12 @@ public class Main {
                         Commands.slash("setup", "Configure this bot for this server (admin only)")
                                 .addSubcommands(
                                         new SubcommandData("status", "Show current config for this server"),
-                                        new SubcommandData("setcountingchannel", "Set the counting channel")
-                                                .addOption(OptionType.CHANNEL, "channel", "The #counting channel", true),
                                         new SubcommandData("setdelay", "Set the cooldown delay (seconds) between VALID counts")
                                                 .addOption(OptionType.INTEGER, "seconds", "Cooldown seconds (>= 0)", true),
                                         new SubcommandData("setenforcedelete", "Enable/disable deleting invalid counts")
                                                 .addOption(OptionType.BOOLEAN, "enabled", "true=delete invalid counts", true),
                                         new SubcommandData("setenablelogs", "Enable/disable per-guild logging")
-                                                .addOption(OptionType.BOOLEAN, "enabled", "true=send logs to log thread", true),
-                                        new SubcommandData("setlogthread", "Set the log channel/thread to send logs to")
-                                                .addOption(OptionType.CHANNEL, "channel", "A thread or text channel", true)
+                                                .addOption(OptionType.BOOLEAN, "enabled", "true=send logs to log thread", true)
                                 )
                 )
                 .queue(
@@ -244,9 +203,9 @@ public class Main {
     // ----------------------------
 
     /** Proves the JVM was stopped with a graceful signal, so the stores' flush hooks were started too. */
-    private static void writeShutdownMarker() {
+    private static void writeShutdownMarker(BotConfig cfg) {
         try {
-            Files.writeString(BotPaths.DATA.resolve("last-clean-shutdown.txt"), Instant.now() + System.lineSeparator());
+            Files.writeString(cfg.dataDir.resolve("last-clean-shutdown.txt"), Instant.now() + System.lineSeparator());
         } catch (Exception e) {
             ConsoleLog.error("Main", "Failed to write shutdown marker: " + e.getMessage(), e);
         }
@@ -263,11 +222,5 @@ public class Main {
         String v = System.getenv(key);
         if (v == null || v.isBlank()) throw new IllegalStateException("Missing environment variable: " + key);
         return v;
-    }
-
-    @NotNull
-    @Contract(value = "!null -> param1", pure = true)
-    private static String safe(String s) {
-        return (s == null ? "" : s);
     }
 }
