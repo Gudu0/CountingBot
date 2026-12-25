@@ -9,11 +9,6 @@ import net.dv8tion.jda.api.events.interaction.GenericInteractionCreateEvent;
 import net.dv8tion.jda.api.events.message.GenericMessageEvent;
 import net.dv8tion.jda.api.hooks.InterfacedEventManager;
 import net.dv8tion.jda.api.requests.GatewayIntent;
-import org.gudu0.countingbot.disconnects.DisconnectDailyReporter;
-import org.gudu0.countingbot.disconnects.DisconnectStore;
-import org.gudu0.countingbot.logging.LogService;
-import org.gudu0.countingbot.util.ConsoleLog;
-import org.gudu0.countingbot.util.JsonStore;
 import org.jetbrains.annotations.NotNull;
 
 import java.nio.file.Files;
@@ -23,7 +18,7 @@ public class Main {
     public static JDA jda;
     public static void main(String[] args) throws Exception {
         BotConfig cfg = BotConfig.active();
-        ConsoleLog.info("Main", "Starting Bot (env=" + cfg.env + " data=" + cfg.dataDir + " guildId=" + cfg.guildId + ")");
+        Log.info("Main", "Starting Bot (env=" + cfg.env + " data=" + cfg.dataDir + " guildId=" + cfg.guildId + ")");
         cfg.ensureDirs();
 
         // 1) Token (env)
@@ -36,21 +31,17 @@ public class Main {
         JsonStore<StatsListener.State> stats = new JsonStore<>(cfg.globalFile("stats.json"),
                 StatsListener.State.class, StatsListener.State::new, "stats.json");
         stats.startAutoFlush(10);
-        DisconnectStore disconnectStore = new DisconnectStore(cfg.globalFile("disconnects.json"));
-        disconnectStore.startAutoFlush(30);
         JsonStore<CountingListener.State> counting = new JsonStore<>(cfg.guildFile("state.json"),
                 CountingListener.State.class, CountingListener.State::new, "state.json");
         counting.startAutoFlush(5);
 
         // 4) Services
-        LogService logs = new LogService(cfg);
         GoalsService goals = new GoalsService(cfg, cfg.guildFile("goals.json"), counting);
-        Achievements achievements = new Achievements(cfg.globalFile("achievements.json"), counting, stats, logs);
-        CountingListener countingListener = new CountingListener(cfg, counting, stats, logs, goals, achievements);
-        DisconnectDailyReporter disconnectReporter = new DisconnectDailyReporter(cfg, disconnectStore);
+        Achievements achievements = new Achievements(cfg.globalFile("achievements.json"), counting, stats);
+        CountingListener countingListener = new CountingListener(cfg, counting, stats, goals, achievements);
 
         // 5) Build JDA
-        ConsoleLog.info("Main", "Building JDA (MESSAGE_CONTENT enabled)");
+        Log.info("Main", "Building JDA (MESSAGE_CONTENT enabled)");
         jda = JDABuilder.createDefault(token)
                 .enableIntents(GatewayIntent.MESSAGE_CONTENT)
                 .setEventManager(new SingleGuildEventManager(cfg.guildId))
@@ -63,29 +54,29 @@ public class Main {
                         new AdminListener(cfg, countingListener),
                         // Core listeners
                         countingListener,
-                        disconnectReporter
+                        new DisconnectListener(cfg.globalFile("disconnects.json"))
                 )
                 .build();
+        Log.attach(jda); // before the ready event, which posts the disconnect message
 
         jda.awaitReady();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> writeShutdownMarker(cfg)));
 
-        ConsoleLog.info("Main", "JDA ready as " + jda.getSelfUser().getName());
+        Log.info("Main", "JDA ready as " + jda.getSelfUser().getName());
 
         // 6) Attach services that need JDA
-        if (ConsoleLog.DEBUG) {
-            ConsoleLog.debug("Main", "Attaching services");
+        if (Log.DEBUG) {
+            Log.debug("Main", "Attaching services");
         }
-        logs.attach(jda);
         goals.attach(jda);
 
         // 7) Safety checks (will disable enforceDelete if perms missing)
-        if (ConsoleLog.DEBUG) {
-            ConsoleLog.debug("Main", "Running safety checks");
+        if (Log.DEBUG) {
+            Log.debug("Main", "Running safety checks");
         }
         Guild guild = jda.getGuildById(cfg.guildId);
         if (guild == null) {
-            ConsoleLog.error("Main", "Bot is not in guildId=" + cfg.guildId + "; nothing to do there.");
+            Log.error("Main", "Bot is not in guildId=" + cfg.guildId + "; nothing to do there.");
         } else {
             cfg.check(jda);
 
@@ -93,8 +84,8 @@ public class Main {
             SlashCommands.register(guild);
         }
 
-        ConsoleLog.info("Main", "Startup complete");
-        logs.logGlobal("Bot Startup Completed Successfully.");
+        Log.info("Main", "Startup complete");
+        Log.info("Main", "Bot Startup Completed Successfully.");
     }
 
     // ----------------------------
@@ -136,7 +127,7 @@ public class Main {
         try {
             Files.writeString(cfg.dataDir.resolve("last-clean-shutdown.txt"), Instant.now() + System.lineSeparator());
         } catch (Exception e) {
-            ConsoleLog.error("Main", "Failed to write shutdown marker: " + e.getMessage(), e);
+            Log.error("Main", "Failed to write shutdown marker: " + e.getMessage(), e);
         }
     }
 

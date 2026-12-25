@@ -7,7 +7,6 @@ import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
-import org.gudu0.countingbot.util.ConsoleLog;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -85,7 +84,7 @@ public final class BotConfig {
             Files.createDirectories(globalFile("stats.json").getParent());
             Files.createDirectories(guildFile("state.json").getParent());
         } catch (IOException e) {
-            ConsoleLog.error("BotConfig", "Failed to create data folders: " + e.getMessage(), e);
+            Log.error("BotConfig", "Failed to create data folders: " + e.getMessage(), e);
         }
     }
 
@@ -127,7 +126,7 @@ public final class BotConfig {
         settings.countingChannelId = Long.toString(countingChannelId);
         settings.logThreadId = Long.toString(logThreadId);
 
-        ConsoleLog.info("BotConfig", "Settings: delay=" + settings.countingDelaySeconds
+        Log.info("BotConfig", "Settings: delay=" + settings.countingDelaySeconds
                 + " enforceDelete=" + settings.enforceDelete
                 + " enableLogs=" + settings.enableLogs);
     }
@@ -135,17 +134,17 @@ public final class BotConfig {
     private Settings readOrDefaults() {
         Path path = guildFile("config.json");
         if (!Files.exists(path)) {
-            ConsoleLog.warn("BotConfig", "Config missing: " + path + " (will use defaults until saved)");
+            Log.warn("BotConfig", "Config missing: " + path + " (will use defaults until saved)");
             return new Settings();
         }
         try {
             Settings loaded = om.readValue(path.toFile(), Settings.class);
             if (loaded == null) throw new IOException("file contains no data");
-            ConsoleLog.info("BotConfig", "Loaded config from " + path);
+            Log.info("BotConfig", "Loaded config from " + path);
             return loaded;
         } catch (Exception e) {
             loadFailed = true;
-            ConsoleLog.error("BotConfig", "Failed to load " + path + ". Using defaults, and changes to it"
+            Log.error("BotConfig", "Failed to load " + path + ". Using defaults, and changes to it"
                     + " will NOT be saved. Fix or restore it and restart. Cause: " + e.getMessage(), e);
             return new Settings();
         }
@@ -160,8 +159,8 @@ public final class BotConfig {
         Path tmp = path.resolveSibling(path.getFileName() + ".tmp");
         om.writeValue(tmp.toFile(), settings);
         Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        if (ConsoleLog.DEBUG) {
-            ConsoleLog.debug("BotConfig", "Saved config to " + path);
+        if (Log.DEBUG) {
+            Log.debug("BotConfig", "Saved config to " + path);
         }
     }
 
@@ -201,7 +200,7 @@ public final class BotConfig {
             return;
         }
 
-        ConsoleLog.info("Safety",
+        Log.info("Safety",
                 "Deletion enforcement OK: guild=" + guild.getName() +
                         " channel=#" + channel.getName() +
                         " delay=" + settings.countingDelaySeconds + "s");
@@ -213,9 +212,9 @@ public final class BotConfig {
         settings.enforceDelete = false;
         try {
             save();
-            ConsoleLog.warn("Safety", "Auto-disabled enforceDelete. reason=" + reason);
+            Log.warn("Safety", "Auto-disabled enforceDelete. reason=" + reason);
         } catch (Exception e) {
-            ConsoleLog.error("Safety", "Failed to save config after auto-disabling enforceDelete."
+            Log.error("Safety", "Failed to save config after auto-disabling enforceDelete."
                     + " reason=" + reason + " err=" + e.getMessage(), e);
         }
     }

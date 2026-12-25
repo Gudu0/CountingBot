@@ -4,7 +4,6 @@ import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
-import org.gudu0.countingbot.util.ConsoleLog;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -42,7 +41,7 @@ public class GoalCommandListener extends ListenerAdapter implements CommandGuard
 
         // Admin gate (same behavior as your old version: set/clear requires BAN_MEMBERS)
         if (("set".equals(sub) || "clear".equals(sub)) && !requireMemberPerms(event, Permission.BAN_MEMBERS)) {
-            ConsoleLog.warn("GoalCommand", "Denied (missing admin perm) userId=" + event.getUser().getId());
+            Log.warn("GoalCommand", "Denied (missing admin perm) userId=" + event.getUser().getId());
             return;
         }
 
@@ -58,7 +57,7 @@ public class GoalCommandListener extends ListenerAdapter implements CommandGuard
                 Permission.VIEW_CHANNEL,
                 Permission.MESSAGE_SEND,
                 Permission.MESSAGE_EMBED_LINKS)) {
-            ConsoleLog.warn("GoalCommand", "Bot missing perms in #" + channel.getName());
+            Log.warn("GoalCommand", "Bot missing perms in #" + channel.getName());
             return;
         }
 
@@ -81,17 +80,17 @@ public class GoalCommandListener extends ListenerAdapter implements CommandGuard
                                 + (deadlineMs != null ? " (deadline <t:" + (deadlineMs / 1000) + ":R>)" : "")
                                 + ".")
                         .setEphemeral(true)
-                        .queue(ok -> ConsoleLog.info("GoalCommand", "Set Worked"),
-                                err -> ConsoleLog.error("GoalCommand", "Set Failed"));
+                        .queue(ok -> Log.info("GoalCommand", "Set Worked"),
+                                err -> Log.error("GoalCommand", "Set Failed"));
 
-                if (ConsoleLog.DEBUG) {
-                    ConsoleLog.debug("Goal - Set", "target=" + target + " deadlineMs=" + deadlineMs);
+                if (Log.DEBUG) {
+                    Log.debug("Goal - Set", "target=" + target + " deadlineMs=" + deadlineMs);
                 }
             }
             case "clear" -> {
                 goals.clearGoal();
                 event.reply("Goal cleared.").setEphemeral(true).queue();
-                ConsoleLog.warn("Goal - Clear", "Cleared goal");
+                Log.warn("Goal - Clear", "Cleared goal");
             }
             case "view" -> event.replyEmbeds(goals.buildGoalEmbed()).setEphemeral(true).queue();
             default -> event.reply("Unknown subcommand: " + sub).setEphemeral(true).queue();

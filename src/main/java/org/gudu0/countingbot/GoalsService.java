@@ -7,8 +7,6 @@ import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.exceptions.ErrorResponseException;
 import net.dv8tion.jda.api.requests.ErrorResponse;
-import org.gudu0.countingbot.util.ConsoleLog;
-import org.gudu0.countingbot.util.JsonStore;
 
 import java.nio.file.Path;
 import java.util.concurrent.Executors;
@@ -50,7 +48,7 @@ public class GoalsService {
         this.jda = jda;
         refreshMessage();
 
-        ConsoleLog.info("Goals - attach","Starting scheduler");
+        Log.info("Goals - attach","Starting scheduler");
         scheduler.scheduleAtFixedRate(() -> {
             if (dirty.get()) refreshMessage();
         }, UPDATE_PERIOD_SECONDS, UPDATE_PERIOD_SECONDS, TimeUnit.SECONDS);
@@ -123,7 +121,7 @@ public class GoalsService {
             }
         } catch (RuntimeException e) {
             // JDA throws right here if a permission is missing. Uncaught, that would stop the scheduler for good.
-            ConsoleLog.error("Goals", "Failed to update goal message: " + e.getMessage(), e);
+            Log.error("Goals", "Failed to update goal message: " + e.getMessage(), e);
         }
     }
 
@@ -132,7 +130,7 @@ public class GoalsService {
         if (!deleted) {
             // Probably a connection problem. The message still exists, so don't post a second one.
             dirty.set(true); // retry on the next tick
-            ConsoleLog.warn("Goals", "Couldn't fetch the goal message, will retry: " + err.getMessage());
+            Log.warn("Goals", "Couldn't fetch the goal message, will retry: " + err.getMessage());
             return;
         }
 
@@ -145,7 +143,7 @@ public class GoalsService {
             createMessage(ch);
         } catch (RuntimeException e) {
             dirty.set(true); // retry on the next tick
-            ConsoleLog.error("Goals", "Failed to create goal message: " + e.getMessage(), e);
+            Log.error("Goals", "Failed to create goal message: " + e.getMessage(), e);
         }
     }
 
@@ -163,14 +161,14 @@ public class GoalsService {
                             store.get().goalMessageId = msg.getIdLong();
                             store.markDirty();
                         }
-                        ConsoleLog.info("Goals", "Created goal message id=" + msg.getId());
+                        Log.info("Goals", "Created goal message id=" + msg.getId());
                         renderTo(msg); // catches anything that changed while it was being posted
                         // Try pin (optional; ignore failures)
-                        msg.pin().queue(ok -> {}, err -> ConsoleLog.warn("Goals", "Goal pinning failed."));
+                        msg.pin().queue(ok -> {}, err -> Log.warn("Goals", "Goal pinning failed."));
                     },
                     err -> {
                         stopCreating();
-                        ConsoleLog.error("Goals", "Failed to create goal message");
+                        Log.error("Goals", "Failed to create goal message");
                     }
             );
         } catch (RuntimeException e) {
@@ -210,13 +208,13 @@ public class GoalsService {
                         store.get().lastRenderedNumber = number;
                         store.markDirty();
                     }
-                    if (ConsoleLog.DEBUG) {
-                        ConsoleLog.debug("Goals", "Edited goal message id=" + msg.getId() + " lastNumber=" + number);
+                    if (Log.DEBUG) {
+                        Log.debug("Goals", "Edited goal message id=" + msg.getId() + " lastNumber=" + number);
                     }
                 },
                 err -> {
                     dirty.set(true); // retry on the next tick
-                    ConsoleLog.error("Goals","Failed to edit goals message.");
+                    Log.error("Goals","Failed to edit goals message.");
                 }
         );
     }

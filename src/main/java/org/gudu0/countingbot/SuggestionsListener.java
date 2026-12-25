@@ -4,8 +4,6 @@ import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
-import org.gudu0.countingbot.util.ConsoleLog;
-import org.gudu0.countingbot.util.JsonStore;
 import org.jetbrains.annotations.NotNull;
 
 import java.nio.file.Path;
@@ -61,7 +59,7 @@ public class SuggestionsListener extends ListenerAdapter implements CommandGuard
             state.suggestions.add(entry);
             store.markDirty();
         }
-        ConsoleLog.info("Suggestions", "Add id=" + entry.id + " authorId=" + authorId + " len=" + text.length());
+        Log.info("Suggestions", "Add id=" + entry.id + " authorId=" + authorId + " len=" + text.length());
         return entry;
     }
 
@@ -72,7 +70,7 @@ public class SuggestionsListener extends ListenerAdapter implements CommandGuard
     private static void dmOwner(JDA jda, Entry e) {
         jda.retrieveUserById(BotConfig.OWNER_ID).queue(
                 user -> sendDm(user, e),
-                err -> ConsoleLog.error("Suggestions", "Failed to retrieve owner: " + err.getMessage())
+                err -> Log.error("Suggestions", "Failed to retrieve owner: " + err.getMessage())
         );
     }
 
@@ -87,9 +85,9 @@ public class SuggestionsListener extends ListenerAdapter implements CommandGuard
         user.openPrivateChannel().queue(
                 pc -> pc.sendMessage(msg).queue(
                         ok -> {},
-                        err -> ConsoleLog.error("Suggestions", "DM send failed (privacy/settings): " + err.getMessage())
+                        err -> Log.error("Suggestions", "DM send failed (privacy/settings): " + err.getMessage())
                 ),
-                err -> ConsoleLog.error("Suggestions", "Open DM failed: " + err.getMessage())
+                err -> Log.error("Suggestions", "Open DM failed: " + err.getMessage())
         );
     }
 

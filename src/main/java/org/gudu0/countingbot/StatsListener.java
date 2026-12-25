@@ -3,8 +3,6 @@ package org.gudu0.countingbot;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
-import org.gudu0.countingbot.util.ConsoleLog;
-import org.gudu0.countingbot.util.JsonStore;
 
 import java.util.Comparator;
 import java.util.HashMap;
@@ -33,7 +31,7 @@ public class StatsListener extends ListenerAdapter implements CommandGuards {
     }
 
     private void handleStats(SlashCommandInteractionEvent event) {
-        ConsoleLog.info("Command", "Stats Command Used");
+        Log.info("Command", "Stats Command Used");
         logCommand(event);
 
         User target = event.getOption("user") != null

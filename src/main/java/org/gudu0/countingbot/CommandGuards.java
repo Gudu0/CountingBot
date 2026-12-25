@@ -5,7 +5,6 @@ import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.channel.middleman.GuildChannel;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
-import org.gudu0.countingbot.util.ConsoleLog;
 
 import java.util.EnumSet;
 import java.util.stream.Collectors;
@@ -14,8 +13,8 @@ import java.util.stream.Collectors;
 public interface CommandGuards {
 
     default void logCommand(SlashCommandInteractionEvent event) {
-        if (!ConsoleLog.DEBUG) return;
-        ConsoleLog.debug("Command - " + getClass().getSimpleName(),
+        if (!Log.DEBUG) return;
+        Log.debug("Command - " + getClass().getSimpleName(),
                 "/" + event.getName()
                         + (event.getSubcommandName() != null ? " " + event.getSubcommandName() : "")
                         + " by userId=" + event.getUser().getId()

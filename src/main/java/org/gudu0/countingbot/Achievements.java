@@ -1,8 +1,5 @@
 package org.gudu0.countingbot;
 
-import org.gudu0.countingbot.logging.LogService;
-import org.gudu0.countingbot.util.ConsoleLog;
-import org.gudu0.countingbot.util.JsonStore;
 
 import java.nio.file.Path;
 import java.util.EnumSet;
@@ -157,13 +154,11 @@ public class Achievements {
     private final JsonStore<State> store;
     private final JsonStore<CountingListener.State> counting;
     private final JsonStore<StatsListener.State> stats;
-    private final LogService logs;
 
-    public Achievements(Path path, JsonStore<CountingListener.State> counting, JsonStore<StatsListener.State> stats, LogService logs) {
+    public Achievements(Path path, JsonStore<CountingListener.State> counting, JsonStore<StatsListener.State> stats) {
         this.store = new JsonStore<>(path, State.class, State::new, "achievements.json");
         this.counting = counting;
         this.stats = stats;
-        this.logs = logs;
         store.startAutoFlush(10);
     }
 
@@ -201,7 +196,7 @@ public class Achievements {
                 if (!def.condition().matches(ctx)) continue;
 
                 unlock(ua, def, userId, now);
-                ConsoleLog.info("Achievements", "Unlocked id=" + def.id() + " title=\"" + def.title() + "\" userId=" + userId);
+                Log.info("Achievements", "Unlocked id=" + def.id() + " title=\"" + def.title() + "\" userId=" + userId);
             }
         }
     }
@@ -224,7 +219,7 @@ public class Achievements {
         ua.unlockedAtMillis.put(def.id(), now);
         store.markDirty();
         // No mention ping in logs; keep it plain.
-        logs.log("Achievement unlocked: " + def.title() + ", by <@" + userId + ">!");
+        Log.discord("Achievement unlocked: " + def.title() + ", by <@" + userId + ">!");
     }
 
     // ----------------------------

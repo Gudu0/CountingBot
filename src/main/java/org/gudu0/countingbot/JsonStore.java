@@ -1,4 +1,4 @@
-package org.gudu0.countingbot.util;
+package org.gudu0.countingbot;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -38,8 +38,8 @@ public class JsonStore<T> {
         om.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
         this.value = loadOrNew();
 
-        if (ConsoleLog.DEBUG) {
-            ConsoleLog.debug("JsonStore", "Loaded " + nameForLogs + " from " + path.toString());
+        if (Log.DEBUG) {
+            Log.debug("JsonStore", "Loaded " + nameForLogs + " from " + path.toString());
         }
     }
 
@@ -65,7 +65,7 @@ public class JsonStore<T> {
         try {
             flushNow();
         } catch (Exception e) {
-            ConsoleLog.error("JsonStore", nameForLogs + " flush failed: " + e.getMessage(), e);
+            Log.error("JsonStore", nameForLogs + " flush failed: " + e.getMessage(), e);
         }
     }
 
@@ -73,8 +73,8 @@ public class JsonStore<T> {
         synchronized (lock) {
             if (!dirty || loadFailed) return;
 
-            if (ConsoleLog.DEBUG) {
-                ConsoleLog.debug("JsonStore", "Flushing " + nameForLogs + " -> " + path);
+            if (Log.DEBUG) {
+                Log.debug("JsonStore", "Flushing " + nameForLogs + " -> " + path);
             }
 
             Files.createDirectories(path.getParent());
@@ -85,8 +85,8 @@ public class JsonStore<T> {
 
             dirty = false;
 
-            if (ConsoleLog.DEBUG) {
-                ConsoleLog.debug("JsonStore", "Flushed " + nameForLogs);
+            if (Log.DEBUG) {
+                Log.debug("JsonStore", "Flushed " + nameForLogs);
             }
         }
     }
@@ -98,11 +98,11 @@ public class JsonStore<T> {
                 if (loaded == null) throw new IOException("file contains no data");
                 return loaded;
             } else {
-                ConsoleLog.warn("JsonStore", nameForLogs + " missing, creating default at " + path);
+                Log.warn("JsonStore", nameForLogs + " missing, creating default at " + path);
             }
         } catch (Exception e) {
             loadFailed = true;
-            ConsoleLog.error("JsonStore", "Failed to load " + nameForLogs + ". Running on defaults, and changes to it"
+            Log.error("JsonStore", "Failed to load " + nameForLogs + ". Running on defaults, and changes to it"
                     + " will NOT be saved. Fix or restore " + path + " and restart. Cause: " + e.getMessage(), e);
         }
         return defaultSupplier.get();

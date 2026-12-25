@@ -1,6 +1,6 @@
 # Counting Bot — Simplification Refactor Plan
 
-Status: **Phases 0–4 are live on prod. Phase 5 is tested live on the test server. Phases 6–8 are not started.** The plan was written on 2026-09-15 at commit
+Status: **Phases 0–5 are live on prod. Phase 6 is written but not yet tested live. Phases 7–8 are not started.** The plan was written on 2026-09-15 at commit
 `6e526fd` and re-checked against the code (`src/main/java/org/gudu0/countingbot/`) and freshly
 pulled `data/` on 2026-12-24.
 
@@ -647,6 +647,14 @@ Per §3.6:
 (today it returns `LocalDate.now(zone).format(DAY_KEY)`). The header text stays inside
 `buildMessage`. Phase 7 should then only need to change those two methods.
 
+**Status 2026-12-25:** code done, 18 → 15 files, all in one package, so the flattening part of Phase 8 is done
+too. The Phase 5 and Phase 6 jars gave identical results for commands, the 1,500-event counting replay and
+the goal tests. Disconnects were tested with fake events on both jars: repeats, a deleted message, failed
+posts, a day change, six threads at once and the real 30-second timer. Two intended differences: with
+`enableLogs` off nothing is posted (disconnects are still counted), and a disconnect that happens while the
+message is being posted now shows up instead of leaving it at the old number. Console lines that said
+`[LogService]` now say `[Log]`. Not yet run on Discord.
+
 ### Phase 7 — Weekly disconnect summary (D5)
 
 **Behavior:**
@@ -672,7 +680,7 @@ Monday, the bot just keeps editing that message, which is also correct.
 
 ### Phase 8 — Optional cleanup
 
-Flatten to one package. Optionally move `data/guilds/712304553931833385/*.json` up to `data/`.
+Flattening to one package was finished in Phase 6. Optionally move `data/guilds/712304553931833385/*.json` up to `data/`.
 Do this **only** with the bot stopped and a fresh snapshot in hand. It is the one phase that
 touches file locations.
 

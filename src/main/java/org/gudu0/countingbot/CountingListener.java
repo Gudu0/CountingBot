@@ -8,9 +8,6 @@ import net.dv8tion.jda.api.events.message.MessageDeleteEvent;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.events.session.ReadyEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
-import org.gudu0.countingbot.logging.LogService;
-import org.gudu0.countingbot.util.ConsoleLog;
-import org.gudu0.countingbot.util.JsonStore;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.HashMap;
@@ -24,15 +21,13 @@ public class CountingListener extends ListenerAdapter {
     private final BotConfig cfg;
     private final JsonStore<State> stateStore;
     private final JsonStore<StatsListener.State> stats;
-    private final LogService logs;
     private final GoalsService goals;
     private final Achievements achievements;
 
-    public CountingListener(BotConfig cfg, JsonStore<State> stateStore, JsonStore<StatsListener.State> stats, LogService logs, GoalsService goals, Achievements achievements) {
+    public CountingListener(BotConfig cfg, JsonStore<State> stateStore, JsonStore<StatsListener.State> stats, GoalsService goals, Achievements achievements) {
         this.cfg = cfg;
         this.stateStore = stateStore;
         this.stats = stats;
-        this.logs = logs;
         this.goals = goals;
         this.achievements = achievements;
     }
@@ -41,11 +36,11 @@ public class CountingListener extends ListenerAdapter {
     public void onReady(@NotNull ReadyEvent event) {
         resyncNow(event.getJDA(), r -> {
             if (r.found()) {
-                if (ConsoleLog.DEBUG) {
-                    ConsoleLog.debug("Resync", "init: last=" + r.number() + " user=" + r.userId());
+                if (Log.DEBUG) {
+                    Log.debug("Resync", "init: last=" + r.number() + " user=" + r.userId());
                 }
             } else {
-                ConsoleLog.warn("Resync", "init: no valid count found");
+                Log.warn("Resync", "init: no valid count found");
             }
         });
     }
@@ -159,8 +154,8 @@ public class CountingListener extends ListenerAdapter {
 
         if (!shouldResync) return;
 
-        ConsoleLog.warn("Counting", "last count message deleted (or unknown). Resyncing...");
-        logs.log("Last accepted count was deleted; global streak reset and resync triggered.");
+        Log.warn("Counting", "last count message deleted (or unknown). Resyncing...");
+        Log.discord("Last accepted count was deleted; global streak reset and resync triggered.");
 
         synchronized (stateStore.lock) {
             stateStore.get().globalStreakCurrent = 0;
@@ -171,11 +166,11 @@ public class CountingListener extends ListenerAdapter {
 
         resyncNow(event.getJDA(), r -> {
             if (r.found()) {
-                if (ConsoleLog.DEBUG) {
-                    ConsoleLog.debug("Resync", "post-delete: last=" + r.number() + " user=" + r.userId());
+                if (Log.DEBUG) {
+                    Log.debug("Resync", "post-delete: last=" + r.number() + " user=" + r.userId());
                 }
             } else {
-                ConsoleLog.warn("Resync", "post-delete: no valid count found");
+                Log.warn("Resync", "post-delete: no valid count found");
             }
         });
     }
@@ -239,21 +234,21 @@ public class CountingListener extends ListenerAdapter {
         msg.delete().queue(
                 ok -> { },
                 err -> {
-                    ConsoleLog.error("Counting", "delete failed: " + err.getMessage(), err);
+                    Log.error("Counting", "delete failed: " + err.getMessage(), err);
 
                     // Turn deletion off rather than keep failing.
                     cfg.disableEnforceDelete("delete failure: " + err.getMessage());
                 }
         );
 
-        logs.log("Deleted invalid count by " + msg.getAuthor().getName() + ": " + parseDeleteMessage(msg.getContentRaw()));
+        Log.discord("Deleted invalid count by " + msg.getAuthor().getName() + ": " + parseDeleteMessage(msg.getContentRaw()));
     }
 
 
     /** Discord posts "pinned a message" as this bot when it pins the goal message. Not a wrong count, just clutter. */
     private void tidyPinNotice(Message msg) {
         if (msg.getType() != MessageType.CHANNEL_PINNED_ADD || !cfg.settings.enforceDelete) return;
-        msg.delete().queue(ok -> {}, err -> ConsoleLog.warn("Counting", "Couldn't delete pin notice: " + err.getMessage()));
+        msg.delete().queue(ok -> {}, err -> Log.warn("Counting", "Couldn't delete pin notice: " + err.getMessage()));
     }
 
     private String parseDeleteMessage(String msg) {
@@ -266,8 +261,8 @@ public class CountingListener extends ListenerAdapter {
             .trim();
     }
     private void logDecision(String reason, Message msg) {
-        if (ConsoleLog.DEBUG) {
-            ConsoleLog.debug("Counting",
+        if (Log.DEBUG) {
+            Log.debug("Counting",
                     reason
                             + " | author=" + msg.getAuthor().getId()
                             + " name=" + msg.getAuthor().getName()
@@ -277,13 +272,13 @@ public class CountingListener extends ListenerAdapter {
     public void resyncNow(JDA jda, Consumer<ResyncResult> cb) {
         TextChannel ch = jda.getTextChannelById(cfg.countingChannelId);
         if (ch == null) {
-            ConsoleLog.warn("Resync", "counting channel not found / not visible.");
+            Log.warn("Resync", "counting channel not found / not visible.");
             cb.accept(new ResyncResult(false, -1, 0, 0));
             return;
         }
 
-        if (ConsoleLog.DEBUG) {
-            ConsoleLog.debug("Resync", "Starting resync (retrievePast=" + RESYNC_HISTORY + ") channelId=" + cfg.countingChannelId);
+        if (Log.DEBUG) {
+            Log.debug("Resync", "Starting resync (retrievePast=" + RESYNC_HISTORY + ") channelId=" + cfg.countingChannelId);
         }
 
         ch.getHistory().retrievePast(RESYNC_HISTORY).queue(history -> {
@@ -295,8 +290,8 @@ public class CountingListener extends ListenerAdapter {
                 if (p != null) {
                     found = p;
                     foundMsg = m;
-                    if (ConsoleLog.DEBUG) {
-                        ConsoleLog.debug("Resync", "Found last valid: n=" + found.number() + " userId=" + found.authorId() + " msgId=" + foundMsg.getId());
+                    if (Log.DEBUG) {
+                        Log.debug("Resync", "Found last valid: n=" + found.number() + " userId=" + found.authorId() + " msgId=" + foundMsg.getId());
                     }
                     break;
                 }
@@ -309,7 +304,7 @@ public class CountingListener extends ListenerAdapter {
                     stateStore.get().lastMessageId = 0;
                     stateStore.markDirty();
                 }
-                ConsoleLog.warn("Resync", "No valid count found in recent history");
+                Log.warn("Resync", "No valid count found in recent history");
                 cb.accept(new ResyncResult(false, -1, 0, 0));
                 return;
             }
@@ -325,7 +320,7 @@ public class CountingListener extends ListenerAdapter {
 
             cb.accept(new ResyncResult(true, found.number(), found.authorId(), foundMsg.getIdLong()));
         }, err -> {
-            ConsoleLog.error("Resync", "History fetch failed: " + err.getMessage(), err);
+            Log.error("Resync", "History fetch failed: " + err.getMessage(), err);
             cb.accept(new ResyncResult(false, -1, 0, 0));
         });
     }

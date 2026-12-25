@@ -4,7 +4,6 @@ import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import net.dv8tion.jda.api.interactions.commands.build.SubcommandData;
-import org.gudu0.countingbot.util.ConsoleLog;
 import org.jetbrains.annotations.NotNull;
 
 /** The slash commands Discord shows. Registering replaces the whole list, so removed commands disappear. */
@@ -47,13 +46,13 @@ final class SlashCommands {
                 )
                 .queue(
                         ok -> registerDebugOkMessage(g),
-                        err -> ConsoleLog.error("Main", "Failed registering commands in guildId=" + g.getId() + ": " + err.getMessage(), err)
+                        err -> Log.error("Main", "Failed registering commands in guildId=" + g.getId() + ": " + err.getMessage(), err)
                 );
     }
 
     private static void registerDebugOkMessage(Guild g){
-        if (ConsoleLog.DEBUG) {
-            ConsoleLog.debug("Main", "Guild commands updated: " + g.getName() + " (" + g.getId() + ")");
+        if (Log.DEBUG) {
+            Log.debug("Main", "Guild commands updated: " + g.getName() + " (" + g.getId() + ")");
         }
     }
 }

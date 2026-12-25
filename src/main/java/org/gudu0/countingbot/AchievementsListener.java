@@ -3,7 +3,6 @@ package org.gudu0.countingbot;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
-import org.gudu0.countingbot.util.ConsoleLog;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,7 +19,7 @@ public class AchievementsListener extends ListenerAdapter implements CommandGuar
     @Override
     public void onSlashCommandInteraction(SlashCommandInteractionEvent event) {
         if (!event.getName().equals("achievements")) return;
-        ConsoleLog.info("Command", "Achievements Command Used");
+        Log.info("Command", "Achievements Command Used");
 
         logCommand(event);
 

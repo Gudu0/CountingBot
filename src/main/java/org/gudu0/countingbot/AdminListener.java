@@ -4,7 +4,6 @@ import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
-import org.gudu0.countingbot.util.ConsoleLog;
 
 import java.util.Objects;
 
@@ -30,7 +29,7 @@ public class AdminListener extends ListenerAdapter implements CommandGuards {
     }
 
     private void handlePing(SlashCommandInteractionEvent event) {
-        ConsoleLog.info("Command", "Ping Command Used");
+        Log.info("Command", "Ping Command Used");
         logCommand(event);
         event.reply("Pong!").setEphemeral(true).queue();
     }
@@ -58,11 +57,11 @@ public class AdminListener extends ListenerAdapter implements CommandGuards {
     // ----------------------------
 
     private void handleSetup(SlashCommandInteractionEvent event) {
-        ConsoleLog.info("Command", "Setup Command Used");
+        Log.info("Command", "Setup Command Used");
         logCommand(event);
         if (requireGuild(event) == null) return;
         if (!requireAdmin(event)) {
-            ConsoleLog.warn("Setup", "Denied (missing perms) userId=" + event.getUser().getId());
+            Log.warn("Setup", "Denied (missing perms) userId=" + event.getUser().getId());
             return;
         }
 
@@ -125,9 +124,9 @@ public class AdminListener extends ListenerAdapter implements CommandGuards {
     private void saveConfig(String action, String detail) {
         try {
             cfg.save();
-            ConsoleLog.info("Setup", "Saved config: action=" + action + " " + detail);
+            Log.info("Setup", "Saved config: action=" + action + " " + detail);
         } catch (Exception e) {
-            ConsoleLog.error("Setup", "Failed saving config: " + e.getMessage(), e);
+            Log.error("Setup", "Failed saving config: " + e.getMessage(), e);
         }
     }
 
