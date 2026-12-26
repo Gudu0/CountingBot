@@ -1,6 +1,6 @@
 # Counting Bot — Simplification Refactor Plan
 
-Status: **Phases 0–6 are tested live. Phase 7 is code done, not yet tested on Discord. Phase 8 (optional) is not started.** The plan was written on 2026-09-15 at commit
+Status: **Finished. Phases 0–7 are live on prod (17.3, 2026-12-26). Phase 8 was skipped.** The plan was written on 2026-09-15 at commit
 `6e526fd` and re-checked against the code (`src/main/java/org/gudu0/countingbot/`) and freshly
 pulled `data/` on 2026-12-24.
 
@@ -682,7 +682,7 @@ rollover: counters reset, and a new weekly message is posted right away. The las
 daily message stays in the channel as it is. If the stored date does happen to be this week's
 Monday, the bot just keeps editing that message, which is also correct.
 
-**Status 2026-12-25:** code done in 17.3, final layout not yet confirmed on Discord. Offline tests against 16.1 gave identical
+**Status 2026-12-25:** code done in 17.3, live on prod since 2026-12-26. Offline tests against 16.1 gave identical
 results for commands, counting and goals. The week calculation was checked for every hour of 2026–2029, including
 clock changes and new year. Small additions:
 - The owner chose an embed instead of the one-line text above: rows for the week, the count and the last
@@ -693,7 +693,9 @@ clock changes and new year. Small additions:
 - The console now has a line when the bot returns with a new session. Before, only resumed sessions had one.
 - The 15-second goal update waits while Discord is disconnected instead of failing and warning every time.
 
-### Phase 8 — Optional cleanup
+### Phase 8 — Optional cleanup (skipped)
+
+**Skipped 2026-12-26 (owner):** a shorter path is not worth moving live data and making rollback harder.
 
 Flattening to one package was finished in Phase 6. Optionally move `data/guilds/712304553931833385/*.json` up to `data/`.
 Do this **only** with the bot stopped and a fresh snapshot in hand. It is the one phase that

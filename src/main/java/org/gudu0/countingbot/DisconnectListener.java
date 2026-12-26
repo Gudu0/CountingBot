@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
  * Counts disconnects from Discord and shows them in one message per week in the log thread, edited in place.
  * To change the wording, edit {@link #buildMessage}. To change how often a new message starts, edit {@link #periodKey}.
  * <p>
- * Locking: hold store. Lock to read or change the state, but never while calling Discord. Discord's
+ * Locking: hold store.lock to read or change the state, but never while calling Discord. Discord's
  * callbacks run later on another thread, so they take the lock themselves.
  */
 public class DisconnectListener extends ListenerAdapter {
