@@ -655,7 +655,9 @@ posts, a day change, six threads at once and the real 30-second timer. Two inten
 message is being posted now shows up instead of leaving it at the old number. Console lines that said
 `[LogService]` now say `[Log]`. The owner tested real disconnects,
 log lines and `enableLogs` on the test server. Reconnecting took 8.5 minutes, because JDA doubles the wait after each
-failed try (2s, 4s, … up to 15 minutes by default). 16.1 limits the wait to 60 seconds.
+failed try (2s, 4s, … up to 15 minutes by default). 16.1 limits the wait to 60 seconds. Tested live on 2026-12-25 with
+the internet off for about 6 minutes: the bot was back within 2 minutes of it returning. It can take two waits, because
+after a long outage Discord refuses to resume the old session and JDA waits once more before starting a new one.
 
 ### Phase 7 — Weekly disconnect summary (D5)
 
