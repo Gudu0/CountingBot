@@ -12,12 +12,14 @@ import net.dv8tion.jda.api.requests.GatewayIntent;
 import org.jetbrains.annotations.NotNull;
 
 import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.time.Instant;
 
 public class Main {
     public static JDA jda;
     public static void main(String[] args) throws Exception {
         BotConfig cfg = BotConfig.active();
+        Log.info("Running", Paths.get(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI()).getFileName().toString());
         Log.info("Main", "Starting Bot (env=" + cfg.env + " data=" + cfg.dataDir + " guildId=" + cfg.guildId + ")");
         cfg.ensureDirs();
 

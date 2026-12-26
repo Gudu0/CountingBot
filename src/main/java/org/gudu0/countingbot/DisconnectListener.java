@@ -1,5 +1,7 @@
 package org.gudu0.countingbot;
 
+import net.dv8tion.jda.api.EmbedBuilder;
+import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.events.session.ReadyEvent;
 import net.dv8tion.jda.api.events.session.SessionDisconnectEvent;
@@ -13,7 +15,6 @@ import org.jetbrains.annotations.NotNull;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.DayOfWeek;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -26,13 +27,11 @@ import java.util.concurrent.TimeUnit;
  * Counts disconnects from Discord and shows them in one message per week in the log thread, edited in place.
  * To change the wording, edit {@link #buildMessage}. To change how often a new message starts, edit {@link #periodKey}.
  * <p>
- * Locking: hold store.lock to read or change the state, but never while calling Discord. Discord's
+ * Locking: hold store. Lock to read or change the state, but never while calling Discord. Discord's
  * callbacks run later on another thread, so they take the lock themselves.
  */
 public class DisconnectListener extends ListenerAdapter {
     private static final DateTimeFormatter PERIOD_KEY   = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-    private static final DateTimeFormatter TITLE_FMT    = DateTimeFormatter.ofPattern("dd/MM/yyyy");
-    private static final DateTimeFormatter TIME_FMT     = DateTimeFormatter.ofPattern("dd/MM HH:mm");
     private static final DateTimeFormatter CONSOLE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final JsonStore<State> store;
@@ -60,8 +59,8 @@ public class DisconnectListener extends ListenerAdapter {
             startPeriodIfNew();
             disconnected = store.get().lastDisconnectMs > store.get().lastReconnectMs;
         }
-        record(false);
-        ensureMessage();
+        // Always redraw at startup, so a changed format shows right away.
+        if (!record(false)) showMessage();
 
         // Keep checking, so a new period gets its message even if nothing disconnects.
         scheduler.scheduleAtFixedRate(this::ensureMessage, 30, 30, TimeUnit.SECONDS);
@@ -131,19 +130,36 @@ public class DisconnectListener extends ListenerAdapter {
     // Message
     // ----------------------------
 
-    private static String buildMessage(State st) {
-        String monday = LocalDate.parse(st.date, PERIOD_KEY).format(TITLE_FMT);
-        String text = "**Disconnects, week of " + monday + ":** " + st.disconnects;
-        if (st.disconnects == 0) return text;
-
+    /**
+     * The message. To switch layout, comment out the active return line and uncomment another.
+     * Exactly one must be active. Discord shows the {@code <t:...>} times in each reader's own time zone.
+     */
+    private static MessageEmbed buildMessage(State st) {
+        boolean none = st.disconnects == 0;
         // An older reconnect time belongs to an earlier disconnect.
         boolean isBack = st.lastReconnectMs >= st.lastDisconnectMs;
-        return text + " · last " + formatTime(st.lastDisconnectMs)
-                + " → " + (isBack ? "back " + formatTime(st.lastReconnectMs) : "not back yet");
+
+        String week = "<t:" + LocalDate.parse(st.date, PERIOD_KEY).atStartOfDay(Log.ZONE).toEpochSecond() + ":D>"; // 21 December 2026
+        String last = none ? "None" : "<t:" + st.lastDisconnectMs / 1000 + ":R>"; // 2 hours ago
+        String offline = none ? "" : isBack ? "offline for " + formatDuration(st.lastReconnectMs - st.lastDisconnectMs) : "not back yet";
+
+        EmbedBuilder eb = new EmbedBuilder();
+        eb.setColor(none ? 0x2ecc71 : isBack ? 0xe67e22 : 0xe74c3c); // green, orange or red stripe
+
+        // Rows
+        return eb.setTitle("🔌 Disconnects").setDescription("**Week of:** " + week + "\n**Disconnects:** " + st.disconnects + "\n**Last:** " + last + (none ? "" : ", " + offline)).build();
+
+        // Compact: the number as the title, with the week in small grey text
+        // return eb.setTitle("🔌 " + st.disconnects + (st.disconnects == 1 ? " disconnect" : " disconnects")).setDescription((none ? "" : "Last " + last + ", " + offline + "\n") + "-# Week of " + week).build();
     }
 
-    private static String formatTime(long ms) {
-        return Instant.ofEpochMilli(ms).atZone(Log.ZONE).format(TIME_FMT);
+    /** For example "under 1s", "45s", "8m 31s" or "2h 5m". */
+    private static String formatDuration(long ms) {
+        long s = ms / 1000;
+        if (s < 1) return "under 1s";
+        if (s < 60) return s + "s";
+        if (s < 3600) return s / 60 + "m " + s % 60 + "s";
+        return s / 3600 + "h " + s % 3600 / 60 + "m";
     }
 
     /** Posts this period's message if there isn't one yet. */
@@ -167,7 +183,7 @@ public class DisconnectListener extends ListenerAdapter {
 
         long messageId;
         String period;
-        String content;
+        MessageEmbed content;
         synchronized (store.lock) {
             State st = store.get();
             messageId = st.messageId;
@@ -192,8 +208,8 @@ public class DisconnectListener extends ListenerAdapter {
         }
     }
 
-    private void postMessage(MessageChannel ch, String period, String content) {
-        ch.sendMessage(content).queue(
+    private void postMessage(MessageChannel ch, String period, MessageEmbed content) {
+        ch.sendMessageEmbeds(content).queue(
                 msg -> {
                     synchronized (store.lock) {
                         creating = false;
@@ -211,8 +227,8 @@ public class DisconnectListener extends ListenerAdapter {
         );
     }
 
-    private void editMessage(MessageChannel ch, long messageId, String content) {
-        ch.editMessageById(messageId, content).queue(
+    private void editMessage(MessageChannel ch, long messageId, MessageEmbed content) {
+        ch.editMessageEmbedsById(messageId, content).setContent("").queue(
                 ok -> updateIfChanged(content),
                 err -> {
                     if (err instanceof ErrorResponseException e && e.getErrorResponse() == ErrorResponse.UNKNOWN_MESSAGE) {
@@ -230,8 +246,8 @@ public class DisconnectListener extends ListenerAdapter {
         );
     }
 
-    /** If the counters changed while Discord was busy with this text, shows the new ones. */
-    private void updateIfChanged(String shown) {
+    /** If the counters changed while Discord was busy with this message, shows the new ones. */
+    private void updateIfChanged(MessageEmbed shown) {
         synchronized (store.lock) {
             if (buildMessage(store.get()).equals(shown)) return;
         }

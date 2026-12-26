@@ -682,10 +682,13 @@ rollover: counters reset, and a new weekly message is posted right away. The las
 daily message stays in the channel as it is. If the stored date does happen to be this week's
 Monday, the bot just keeps editing that message, which is also correct.
 
-**Status 2026-12-25:** code done in 17.0, not yet tested on Discord. Offline tests against 16.1 gave identical
+**Status 2026-12-25:** code done in 17.3, final layout not yet confirmed on Discord. Offline tests against 16.1 gave identical
 results for commands, counting and goals. The week calculation was checked for every hour of 2026–2029, including
 clock changes and new year. Small additions:
-- While the bot is offline, or was when the message was edited, the line ends in `→ not back yet`.
+- The owner chose an embed instead of the one-line text above: rows for the week, the count and the last
+  disconnect, with Discord's relative times and how long the bot was offline ("not back yet" if it still is).
+  A compact layout is kept commented out in `buildMessage`. The log thread needs the Embed Links permission.
+- The message is redrawn at every start, so a changed layout shows right away.
 - Starting the bot after it was stopped while disconnected counts as the reconnect.
 - The console now has a line when the bot returns with a new session. Before, only resumed sessions had one.
 - The 15-second goal update waits while Discord is disconnected instead of failing and warning every time.
