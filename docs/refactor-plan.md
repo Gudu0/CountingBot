@@ -1,6 +1,6 @@
 # Counting Bot — Simplification Refactor Plan
 
-Status: **Phases 0–5 are live on prod. Phase 6 is written but not yet tested live. Phases 7–8 are not started.** The plan was written on 2026-09-15 at commit
+Status: **Phases 0–5 are live on prod. Phase 6 is tested live on the test server. Phases 7–8 are not started.** The plan was written on 2026-09-15 at commit
 `6e526fd` and re-checked against the code (`src/main/java/org/gudu0/countingbot/`) and freshly
 pulled `data/` on 2026-12-24.
 
@@ -653,7 +653,8 @@ the goal tests. Disconnects were tested with fake events on both jars: repeats, 
 posts, a day change, six threads at once and the real 30-second timer. Two intended differences: with
 `enableLogs` off nothing is posted (disconnects are still counted), and a disconnect that happens while the
 message is being posted now shows up instead of leaving it at the old number. Console lines that said
-`[LogService]` now say `[Log]`. Not yet run on Discord.
+`[LogService]` now say `[Log]`. The owner tested real disconnects,
+log lines and `enableLogs` on the test server.
 
 ### Phase 7 — Weekly disconnect summary (D5)
 
