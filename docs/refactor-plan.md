@@ -1,6 +1,6 @@
 # Counting Bot — Simplification Refactor Plan
 
-Status: **Phases 0–5 are live on prod. Phase 6 is tested live on the test server. Phases 7–8 are not started.** The plan was written on 2026-09-15 at commit
+Status: **Phases 0–6 are tested live. Phase 7 is code done, not yet tested on Discord. Phase 8 (optional) is not started.** The plan was written on 2026-09-15 at commit
 `6e526fd` and re-checked against the code (`src/main/java/org/gudu0/countingbot/`) and freshly
 pulled `data/` on 2026-12-24.
 
@@ -656,7 +656,7 @@ message is being posted now shows up instead of leaving it at the old number. Co
 `[LogService]` now say `[Log]`. The owner tested real disconnects,
 log lines and `enableLogs` on the test server. Reconnecting took 8.5 minutes, because JDA doubles the wait after each
 failed try (2s, 4s, … up to 15 minutes by default). 16.1 limits the wait to 60 seconds. Tested live on 2026-12-25 with
-the internet off for about 6 minutes: the bot was back within 2 minutes of it returning. It can take two waits, because
+the internet off for about 7 minutes: the bot was back within 2 minutes of it returning. It can take two waits, because
 after a long outage Discord refuses to resume the old session and JDA waits once more before starting a new one.
 
 ### Phase 7 — Weekly disconnect summary (D5)
@@ -681,6 +681,14 @@ stored `date` will almost always be a day that isn't this week's Monday. That tr
 rollover: counters reset, and a new weekly message is posted right away. The last
 daily message stays in the channel as it is. If the stored date does happen to be this week's
 Monday, the bot just keeps editing that message, which is also correct.
+
+**Status 2026-12-25:** code done in 17.0, not yet tested on Discord. Offline tests against 16.1 gave identical
+results for commands, counting and goals. The week calculation was checked for every hour of 2026–2029, including
+clock changes and new year. Small additions:
+- While the bot is offline, or was when the message was edited, the line ends in `→ not back yet`.
+- Starting the bot after it was stopped while disconnected counts as the reconnect.
+- The console now has a line when the bot returns with a new session. Before, only resumed sessions had one.
+- The 15-second goal update waits while Discord is disconnected instead of failing and warning every time.
 
 ### Phase 8 — Optional cleanup
 

@@ -12,16 +12,18 @@ import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.TemporalAdjusters;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Counts disconnects from Discord and shows them in one message per day in the log thread, edited in place.
+ * Counts disconnects from Discord and shows them in one message per week in the log thread, edited in place.
  * To change the wording, edit {@link #buildMessage}. To change how often a new message starts, edit {@link #periodKey}.
  * <p>
  * Locking: hold store.lock to read or change the state, but never while calling Discord. Discord's
@@ -53,6 +55,12 @@ public class DisconnectListener extends ListenerAdapter {
 
     @Override
     public void onReady(@NotNull ReadyEvent event) {
+        // If the bot was stopped while disconnected, starting it again is the reconnect.
+        synchronized (store.lock) {
+            startPeriodIfNew();
+            disconnected = store.get().lastDisconnectMs > store.get().lastReconnectMs;
+        }
+        record(false);
         ensureMessage();
 
         // Keep checking, so a new period gets its message even if nothing disconnects.
@@ -73,7 +81,7 @@ public class DisconnectListener extends ListenerAdapter {
 
     @Override
     public void onSessionRecreate(@NotNull SessionRecreateEvent event) {
-        record(false);
+        if (record(false)) Log.warn("DisconnectReport", "Reconnect with a new session at " + ZonedDateTime.now(Log.ZONE).format(CONSOLE_TIME));
     }
 
     /** Saves a disconnect or reconnect and updates the message. Returns false if it was already recorded. */
@@ -100,9 +108,9 @@ public class DisconnectListener extends ListenerAdapter {
     // Periods
     // ----------------------------
 
-    /** The period a moment belongs to, as yyyy-MM-dd. When this changes, the counters reset and a new message is posted. */
+    /** The Monday of the week a moment is in, as yyyy-MM-dd. When this changes, the counters reset and a new message is posted. */
     private static String periodKey(ZonedDateTime time) {
-        return time.format(PERIOD_KEY);
+        return time.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).format(PERIOD_KEY);
     }
 
     /** Call while holding store.lock. */
@@ -124,16 +132,18 @@ public class DisconnectListener extends ListenerAdapter {
     // ----------------------------
 
     private static String buildMessage(State st) {
-        String day = LocalDate.parse(st.date, PERIOD_KEY).format(TITLE_FMT);
+        String monday = LocalDate.parse(st.date, PERIOD_KEY).format(TITLE_FMT);
+        String text = "**Disconnects, week of " + monday + ":** " + st.disconnects;
+        if (st.disconnects == 0) return text;
 
-        return "**Gateway disconnects for " + day + "**\n"
-                + "Disconnects: **" + st.disconnects + "**\n"
-                + "Last disconnect: **" + formatTime(st.lastDisconnectMs) + "**\n"
-                + "Last reconnect: **" + formatTime(st.lastReconnectMs) + "**";
+        // An older reconnect time belongs to an earlier disconnect.
+        boolean isBack = st.lastReconnectMs >= st.lastDisconnectMs;
+        return text + " · last " + formatTime(st.lastDisconnectMs)
+                + " → " + (isBack ? "back " + formatTime(st.lastReconnectMs) : "not back yet");
     }
 
     private static String formatTime(long ms) {
-        return ms == 0 ? "none" : Instant.ofEpochMilli(ms).atZone(Log.ZONE).format(TIME_FMT);
+        return Instant.ofEpochMilli(ms).atZone(Log.ZONE).format(TIME_FMT);
     }
 
     /** Posts this period's message if there isn't one yet. */

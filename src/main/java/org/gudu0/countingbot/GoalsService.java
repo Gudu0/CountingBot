@@ -50,7 +50,8 @@ public class GoalsService {
 
         Log.info("Goals - attach","Starting scheduler");
         scheduler.scheduleAtFixedRate(() -> {
-            if (dirty.get()) refreshMessage();
+            // While Discord is unreachable, wait. The flag stays set, so this catches up after reconnecting.
+            if (dirty.get() && jda.getStatus() == JDA.Status.CONNECTED) refreshMessage();
         }, UPDATE_PERIOD_SECONDS, UPDATE_PERIOD_SECONDS, TimeUnit.SECONDS);
 
         Runtime.getRuntime().addShutdownHook(new Thread(scheduler::shutdown));
