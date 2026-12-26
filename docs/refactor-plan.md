@@ -654,7 +654,8 @@ posts, a day change, six threads at once and the real 30-second timer. Two inten
 `enableLogs` off nothing is posted (disconnects are still counted), and a disconnect that happens while the
 message is being posted now shows up instead of leaving it at the old number. Console lines that said
 `[LogService]` now say `[Log]`. The owner tested real disconnects,
-log lines and `enableLogs` on the test server.
+log lines and `enableLogs` on the test server. Reconnecting took 8.5 minutes, because JDA doubles the wait after each
+failed try (2s, 4s, … up to 15 minutes by default). 16.1 limits the wait to 60 seconds.
 
 ### Phase 7 — Weekly disconnect summary (D5)
 

@@ -44,6 +44,8 @@ public class Main {
         Log.info("Main", "Building JDA (MESSAGE_CONTENT enabled)");
         jda = JDABuilder.createDefault(token)
                 .enableIntents(GatewayIntent.MESSAGE_CONTENT)
+                // Each failed reconnect doubles the wait before the next one. The default limit is 15 minutes.
+                .setMaxReconnectDelay(60)
                 .setEventManager(new SingleGuildEventManager(cfg.guildId))
                 .addEventListeners(
                         // Commands
